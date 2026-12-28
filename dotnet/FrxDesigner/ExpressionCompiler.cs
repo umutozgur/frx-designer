@@ -33,12 +33,14 @@ internal sealed class ExpressionCompiler(string text, ReportSchema schema, IRead
     private int _depth;
 
     /// <exception cref="FormatException">İfade yazım ya da tür hatası içeriyor; mesaj kullanıcıya gösterilebilir.</exception>
-    public string Compile()
+    /// <param name="isCondition">Sonuç doğru ya da yanlış olmalıdır.</param>
+    public string Compile(bool isCondition = false)
     {
         if (text.Length > MaxLength) throw new FormatException("İfade çok uzun.");
         var value = Or();
         Skip();
         if (_position < text.Length) throw new FormatException($"'{text[_position]}' beklenmiyordu.");
+        if (isCondition && value.Kind != Kind.Boolean) throw new FormatException("Koşul doğru ya da yanlış sonuç vermelidir, örneğin [Alan] > 0.");
         return value.Code;
     }
 

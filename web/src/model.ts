@@ -555,3 +555,19 @@ export function newChart(name: string, schema: ReportSchema): FrxNode {
     ...Object.fromEntries(Object.entries(data).filter((entry): entry is [string, string] => entry[1] !== undefined)),
   });
 }
+
+// ---------------------------------------------------------------- koşullu renk
+
+/** Metnin koşullu renk kuralları; her biri FastReport'un Condition öğesinin öznitelikleridir. */
+export const highlightsOf = (item: FrxNode): Record<string, string>[] =>
+  item.children.filter((child) => child.tag === 'Highlight').flatMap((child) => child.children.map((rule) => rule.attrs));
+
+export function setHighlights(root: FrxNode, id: string, rules: Record<string, string>[]): FrxNode {
+  return update(root, id, (item) => ({
+    ...item,
+    children: [
+      ...item.children.filter((child) => child.tag !== 'Highlight'),
+      ...(rules.length ? [node('Highlight', {}, rules.map((rule) => node('Condition', rule)))] : []),
+    ],
+  }));
+}

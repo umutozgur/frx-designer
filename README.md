@@ -100,6 +100,10 @@ Metin, tablo hücresi, barkod, toplam, gruplama ve grafikte kullanılır; tasar�
 `Maximum`, `UpperCase`, `LowerCase`, `Trim`, `Length`, `Substring`, `Year`, `Month`, `Day`, `AddDays`, `FormatNumber`,
 `FormatDateTime`. Sıfıra bölme gibi hesaplanamayan sonuç boş basılır.
 
+**Koşullar.** Sağ paneldeki "Koşullar" bölümünde nesne ya da bant yalnızca bir koşul tutarsa basılır (`[Orders.Amount] > 0`),
+metin ve hücrelerin yazı ile dolgu rengi koşula bağlanır. Bir satırın tamamı için satırdaki nesneler birlikte seçilir. Gizlenen
+satır boşluk bırakmaz ama toplamlara katılır; birden çok renk koşulu tutarsa ilki uygulanır.
+
 ## Grafik
 
 Sütun, yatay çubuk, çizgi ve pasta. Seçilen kaynağın bütün kayıtlarını kategoriye göre toplar, sayar ya da ortalar; gruba

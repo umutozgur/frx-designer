@@ -35,9 +35,10 @@ const FUNCTIONS = [
 ] as const satisfies readonly (readonly [keyof Messages, string])[];
 
 const OPERATORS = [['+', ' + '], ['−', ' - '], ['×', ' * '], ['÷', ' / '], ['(', '('], [')', ')'], ['=', ' == '], ['≠', ' != '], ['>', ' > '], ['<', ' < '], ['≥', ' >= '], ['≤', ' <= ']] as const;
+const LOGIC = [['and', ' && '], ['or', ' || '], ['not', '!']] as const;
 
-export function ExpressionDialog({ value, root, schema, t, onApply, onClose }: {
-  value: string; root: FrxNode; schema: ReportSchema; t: Messages; onApply: (expression: string) => void; onClose: () => void;
+export function ExpressionDialog({ title, example, value, root, schema, t, onApply, onClose }: {
+  title?: string; example?: string; value: string; root: FrxNode; schema: ReportSchema; t: Messages; onApply: (expression: string) => void; onClose: () => void;
 }) {
   const [text, setText] = useState(value);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -55,13 +56,14 @@ export function ExpressionDialog({ value, root, schema, t, onApply, onClose }: {
   const totals = totalsOf(root);
   return (
     <div className="frx-dialog" onPointerDown={(event) => event.stopPropagation()} onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label={t.calculation}>
-        <h3>{t.calculation}</h3>
-        <textarea ref={input} rows={4} autoFocus spellCheck={false} aria-label={t.calculation} placeholder={t.calculationExample} value={text}
+      <div role="dialog" aria-modal="true" aria-label={title ?? t.calculation}>
+        <h3>{title ?? t.calculation}</h3>
+        <textarea ref={input} rows={4} autoFocus spellCheck={false} aria-label={t.calculation} placeholder={example ?? t.calculationExample} value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter' && event.ctrlKey && valid) onApply(text.trim()); }} />
         <div className="frx-operators">
           {OPERATORS.map(([label, snippet]) => <button key={label} type="button" onClick={() => insert(snippet)}>{label}</button>)}
+          {LOGIC.map(([key, snippet]) => <button key={key} type="button" onClick={() => insert(snippet)}>{t[key]}</button>)}
         </div>
         <div className="frx-pair">
           <select value="" aria-label={t.insertField} onChange={(event) => insert(event.target.value)}>

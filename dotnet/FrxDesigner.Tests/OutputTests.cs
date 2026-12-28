@@ -114,4 +114,63 @@ public class OutputTests
         Assert.Contains("İğneada ₺", string.Concat(letters.Select(letter => letter.Value)));
         Assert.All(letters, letter => Assert.Contains('+', letter.FontName!));
     }
+
+    private const string RedWhenUnpaid =
+        "<Highlight><Condition Expression=\"![Orders.Paid] &amp;&amp; [Orders.Price] &lt; 5\" TextFill.Color=\"Red\" ApplyFill=\"true\" Fill.Color=\"Yellow\"/></Highlight>";
+
+    [Fact]
+    public void Text_and_table_cell_take_the_conditional_color()
+    {
+        using var pdf = Render(
+            $"<TextObject Name=\"T1\" Width=\"100\" Height=\"20\" Text=\"[Orders.Quantity]\">{RedWhenUnpaid}</TextObject>" +
+            "<TableObject Name=\"B1\" Left=\"200\" Width=\"100\" Height=\"20\"><TableColumn Name=\"C1\" Width=\"100\"/><TableRow Name=\"R1\" Height=\"20\">" +
+            $"<TableCell Name=\"L1\" Text=\"[Orders.Quantity]\">{RedWhenUnpaid}</TableCell></TableRow></TableObject>");
+        var colors = pdf.GetPage(1).Letters.ToLookup(letter => letter.Value, letter => letter.Color.ToRGBValues());
+        Assert.Equal(2, colors["3"].Count());
+        Assert.All(colors["3"], color => Assert.Equal(0, color.r));
+        Assert.Equal(2, colors["0"].Count());
+        Assert.All(colors["0"], color => Assert.Equal((1, 0, 0), ((int)color.r, (int)color.g, (int)color.b)));
+    }
+
+    [Fact]
+    public void Object_is_hidden_by_condition()
+    {
+        using var pdf = Render(Line("[Orders.Customer]", "VisibleExpression=\"[Orders.Quantity] &gt; 0\""));
+        Assert.Equal(["Ayşe Işık"], Lines(pdf));
+    }
+
+    [Fact]
+    public void Hidden_row_leaves_no_gap()
+    {
+        var template = $"""
+            <Report><ReportPage Name="Page1"><DataBand Name="Data1" Width="718.2" Height="20" DataSource="Orders" VisibleExpression="[Orders.Quantity] == 0">
+            {Line("[Orders.Customer]")}</DataBand></ReportPage></Report>
+            """;
+        double Top(string source) => PdfDocument.Open(ReportRenderer.RenderPdf(source, Schema, Data())).GetPage(1).Letters.Max(letter => letter.StartBaseLine.Y);
+        using var pdf = PdfDocument.Open(ReportRenderer.RenderPdf(template, Schema, Data()));
+        Assert.Equal(["Çağrı"], Lines(pdf));
+        Assert.Equal(Top(template.Replace("[Orders.Quantity] == 0", "true")), Top(template), 1);
+    }
+
+    [Fact]
+    public void Table_cell_is_hidden_by_condition()
+    {
+        using var pdf = Render("<TableObject Name=\"B1\" Width=\"100\" Height=\"20\"><TableColumn Name=\"C1\" Width=\"100\"/><TableRow Name=\"R1\" Height=\"20\">" +
+            "<TableCell Name=\"L1\" Text=\"[Orders.Customer]\" VisibleExpression=\"[Orders.Paid]\"/></TableRow></TableObject>");
+        Assert.Equal(["Ayşe Işık"], Lines(pdf));
+    }
+
+    [Fact]
+    public void First_matching_color_wins_and_hidden_rows_stay_in_totals()
+    {
+        using var pdf = PdfDocument.Open(ReportRenderer.RenderPdf("""
+            <Report><Dictionary><Total Name="Sum1" Expression="[Orders.Quantity]" Evaluator="Data1" PrintOn="S1"/></Dictionary><ReportPage Name="Page1">
+            <DataBand Name="Data1" Width="718.2" Height="20" DataSource="Orders" VisibleExpression="false"/>
+            <ReportSummaryBand Name="S1" Width="718.2" Height="20"><TextObject Name="T1" Width="100" Height="20" Text="[Sum1]"><Highlight>
+            <Condition Expression="[Sum1] &gt; 1" TextFill.Color="Lime"/><Condition Expression="[Sum1] &gt; 2" TextFill.Color="Red"/></Highlight></TextObject></ReportSummaryBand></ReportPage></Report>
+            """, Schema, Data()));
+        var letter = Assert.Single(pdf.GetPage(1).Letters);
+        Assert.Equal("3", letter.Value);
+        Assert.Equal(1, letter.Color.ToRGBValues().g);
+    }
 }

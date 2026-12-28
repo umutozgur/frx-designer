@@ -35,14 +35,14 @@ public static partial class TemplateSanitizer
         "ColumnHeaderBand", "ColumnFooterBand", "DataHeaderBand", "DataBand", "DataFooterBand",
         "GroupHeaderBand", "GroupFooterBand", "ChildBand", "OverlayBand", "Sort",
         "TextObject", "LineObject", "ShapeObject", "PictureObject", "BarcodeObject", "ChartObject",
-        "TableObject", "TableColumn", "TableRow", "TableCell"
+        "TableObject", "TableColumn", "TableRow", "TableCell", "Highlight", "Condition"
     };
 
     private static readonly HashSet<string> Attributes = new(StringComparer.Ordinal)
     {
         "Name", "ScriptLanguage", "DoublePass", "ReferenceName", "DataType", "Enabled",
         "Left", "Top", "Width", "Height", "MinWidth", "MaxWidth", "MinHeight", "MaxHeight",
-        "Visible", "Printable", "Exportable", "Dock", "Anchor", "Guides", "Restrictions",
+        "Visible", "VisibleExpression", "Printable", "Exportable", "Dock", "Anchor", "Guides", "Restrictions",
         "PaperWidth", "PaperHeight", "RawPaperSize", "Landscape", "LeftMargin", "TopMargin", "RightMargin",
         "BottomMargin", "MirrorMargins", "FirstPageSource", "OtherPagesSource", "LastPageSource", "Duplex",
         "TitleBeforeHeader", "PrintOnPreviousPage", "ResetPageNumber", "StartOnOddPage",
@@ -68,7 +68,7 @@ public static partial class TemplateSanitizer
     // Bu alanların tamamı, dıştaki köşeli parantez olmadan, tek bir ifadedir.
     private static readonly HashSet<string> ExpressionAttributes = new(StringComparer.Ordinal)
     {
-        "Condition", "Expression", "Category", "Value"
+        "Condition", "Expression", "Category", "Value", "VisibleExpression"
     };
 
     // Bu alanlar tip adı olarak çözülür. Doku dolgusu dış resim taşıyabildiği için yoktur.
@@ -210,7 +210,8 @@ public static partial class TemplateSanitizer
         {
             if (ExpressionAttributes.Contains(name))
             {
-                var code = Expression(value, names);
+                var isCondition = name == "VisibleExpression" || element == "Condition";
+                var code = Expression(value, names, isCondition);
                 return names.Compile ? code : value;
             }
 
@@ -267,17 +268,17 @@ public static partial class TemplateSanitizer
         return output.ToString();
     }
 
-    private static string Expression(string expression, Names names)
+    private static string Expression(string expression, Names names, bool isCondition = false)
     {
         // Tek alan olduğu gibi kalır; FastReport onu kendi türüyle okur.
-        if (expression.StartsWith('[') && ExpressionCompiler.FindEnd(expression, 0) == expression.Length - 1 && IsName(expression[1..^1], names))
+        if (!isCondition && expression.StartsWith('[') && ExpressionCompiler.FindEnd(expression, 0) == expression.Length - 1 && IsName(expression[1..^1], names))
         {
             return expression;
         }
 
         try
         {
-            return new ExpressionCompiler(expression, names.Schema, names.Totals).Compile();
+            return new ExpressionCompiler(expression, names.Schema, names.Totals).Compile(isCondition);
         }
         catch (FormatException exception)
         {

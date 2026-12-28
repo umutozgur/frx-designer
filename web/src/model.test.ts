@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BARCODES, addDataTable, addTotal, append, barcodeAttrs, cellRange, changeTable, cloneInto, emptyReport, endOfToken, find, freeSpot, groupDataBand, mergeCells, newBarcode, orderedBands, pagesOf, parseFrx, removeBand, setAttrs,
-  newChart, rename, removeTotal, reorder, resizeLine, serializeFrx, setPage, tableGrid, totalsOf, walk, type FrxNode, type ReportDataSource,
+  highlightsOf, newChart, rename, removeTotal, reorder, resizeLine, serializeFrx, setHighlights, setPage, tableGrid, totalsOf, walk, type FrxNode, type ReportDataSource,
 } from './model';
 import { unwrap, wrap } from './Expression';
 import { cssColor, formatFont, parseFont } from './style';
@@ -201,4 +201,14 @@ describe('ifadeler ve grafik', () => {
     expect(attrs).toMatchObject({ DataSource: 'O', Category: '[O.Who]', Value: '[O.Sum]' });
     expect(Object.values(attrs)).not.toContain(undefined);
   });
+});
+
+it('koşullu renkler yazılır, kopyalanır ve kaldırılır', () => {
+  const root = parseFrx('<Report><ReportPage Name="P"><DataBand Name="D"><TextObject Name="Text1" Text="a"/></DataBand></ReportPage></Report>');
+  const { id } = byTag(root, 'TextObject');
+  const rules = [{ Expression: '[A.B] < 0', 'TextFill.Color': 'Red' }];
+  const colored = setHighlights(root, id, rules);
+  expect(serializeFrx(colored)).toContain('<Condition Expression="[A.B] &lt; 0" TextFill.Color="Red"/>');
+  expect(highlightsOf(cloneInto(colored, byTag(colored, 'TextObject')))).toEqual(rules);
+  expect(setHighlights(colored, id, [])).toEqual(root);
 });

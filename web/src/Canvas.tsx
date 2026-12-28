@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Messages } from './messages';
 import { ChartPreview } from './ChartPreview';
-import { MM, cellRange, fmt, isObject, isSquareBarcode, num, orderedBands, pageSize, tableGrid, type FrxNode, type ReportSchema } from './model';
+import { MM, cellRange, fmt, highlightsOf, isObject, isSquareBarcode, num, orderedBands, pageSize, tableGrid, type FrxNode, type ReportSchema } from './model';
 import { boxStyle, cssColor, imageUrl, textStyle } from './style';
 
 export interface Move { id: string; bandId: string; left: number; top: number; width: number; height: number }
@@ -190,7 +190,7 @@ export function Canvas({ schema, page, selection, zoom, t, onSelect, onMove, onB
     return (
       <div
         key={item.id}
-        className={`frx-object${selected ? ' is-selected' : ''}${active ? ' is-dragging' : ''}`}
+        className={`frx-object${selected ? ' is-selected' : ''}${active ? ' is-dragging' : ''}${isConditional(item) ? ' is-conditional' : ''}`}
         style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
         data-name={item.attrs.Name}
         data-object={item.id}
@@ -325,6 +325,9 @@ function TableLines({ item, drag, onStart }: { item: FrxNode; drag?: Drag; onSta
   }));
 }
 
+/** Koşula bağlı nesne köşesinden işaretlenir; tasarımda her zaman görünür. */
+const isConditional = (item: FrxNode) => !!item.attrs.VisibleExpression || highlightsOf(item).length > 0;
+
 function ObjectBody({ item, schema, t, selection, editing, onText, onEdit }: {
   item: FrxNode; schema: ReportSchema; t: Messages; selection: string[]; editing?: string; onText: (id: string, text: string) => void; onEdit: (id?: string) => void;
 }) {
@@ -375,7 +378,7 @@ function ObjectBody({ item, schema, t, selection, editing, onText, onEdit }: {
             <div
               key={cell.id}
               data-cell={cell.id}
-              className={`frx-text${selection.includes(cell.id) ? ' is-cell-selected' : ''}`}
+              className={`frx-text${selection.includes(cell.id) ? ' is-cell-selected' : ''}${isConditional(cell) ? ' is-conditional' : ''}`}
               style={{
                 ...boxStyle(cell), ...textStyle(cell),
                 gridArea: `${rowIndex + 1} / ${columnIndex + 1} / span ${num(cell, 'RowSpan', 1)} / span ${num(cell, 'ColSpan', 1)}`,

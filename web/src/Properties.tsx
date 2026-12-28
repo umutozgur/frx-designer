@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { Conditions } from './Conditions';
 import { ExpressionDialog, ValueField, unwrap, wrap } from './Expression';
 import type { Messages } from './messages';
 import {
@@ -21,7 +22,9 @@ interface Props {
 const PAPERS: Record<string, [number, number]> = { A3: [297, 420], A4: [210, 297], A5: [148, 210], '80 mm': [80, 297] };
 
 export function Properties({ root, page, selection, schema, fonts, t, onChange, onSelect }: Props) {
-  if (selection.length > 1 && selection.every((id) => find(root, id)?.tag === 'TableCell')) {
+  const chosen = selection.map((id) => find(root, id)).filter((item) => item !== undefined);
+  const conditions = (items: FrxNode[]) => <Conditions items={items} root={root} schema={schema} t={t} onChange={onChange} />;
+  if (selection.length > 1 && chosen.every((item) => item.tag === 'TableCell')) {
     const table = parentOf(root, parentOf(root, selection[0])!.id)!;
     return (
       <>
@@ -32,10 +35,11 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange, 
           onChange(merged.root);
           onSelect([merged.id]);
         }}>{t.mergeCells}</button>
+        {conditions(chosen)}
       </>
     );
   }
-  if (selection.length > 1) return <p className="frx-muted">{selection.length} {t.multi}</p>;
+  if (selection.length > 1) return <><p className="frx-muted">{selection.length} {t.multi}</p>{conditions(chosen)}</>;
   const item = find(root, selection[0]) ?? page;
   const { attrs } = item;
   const set = (values: Record<string, string | undefined>) => onChange(setAttrs(root, item.id, values));
@@ -152,6 +156,8 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange, 
         {/^(Data|GroupHeader|ReportSummary)Band$/.test(item.tag) && check(t.newPage, 'StartNewPage')}
         {check(t.canGrow, 'CanGrow')}
         {color(t.fill, 'Fill.Color')}
+        {conditions([item])}
+        {item.tag === 'DataBand' && attrs.VisibleExpression && <p className="frx-muted">{t.hiddenRows}</p>}
       </>
     );
   }
@@ -288,6 +294,7 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange, 
         </Field>
       )}
       {item.tag !== 'TableObject' && item.tag !== 'BarcodeObject' && color(t.borderColor, 'Border.Color', '#000000')}
+      {conditions([item])}
       {item.tag !== 'TableCell' && <NameField item={item} root={root} t={t} onChange={onChange} />}
     </>
   );
