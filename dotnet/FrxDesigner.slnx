@@ -2,4 +2,5 @@
   <Project Path="FrxDesigner.Demo/FrxDesigner.Demo.csproj" />
   <Project Path="FrxDesigner.Tests/FrxDesigner.Tests.csproj" />
   <Project Path="FrxDesigner/FrxDesigner.csproj" />
+  <Project Path="FrxPdf/FrxPdf.csproj" />
 </Solution>
