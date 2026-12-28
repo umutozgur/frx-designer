@@ -7,11 +7,15 @@
     <Version>0.1.0</Version>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>FastReport Open Source .frx şablonları için denetim ve PDF üretimi.</Description>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="FastReport.OpenSource" Version="2026.2.3" />
-    <PackageReference Include="FastReport.OpenSource.Export.PdfSimple" Version="2026.2.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FrxPdf\FrxPdf.csproj" />
   </ItemGroup>
 
 </Project>

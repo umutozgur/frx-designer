@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BARCODES, addDataTable, addTotal, append, barcodeAttrs, cellRange, changeTable, cloneInto, emptyReport, find, freeSpot, groupDataBand, mergeCells, newBarcode, orderedBands, pagesOf, parseFrx, removeBand, setAttrs,
-  rename, reorder, resizeLine, serializeFrx, setPage, tableGrid, totalsOf, walk, type FrxNode, type ReportDataSource,
+  BARCODES, addDataTable, addTotal, append, barcodeAttrs, cellRange, changeTable, cloneInto, emptyReport, endOfToken, find, freeSpot, groupDataBand, mergeCells, newBarcode, orderedBands, pagesOf, parseFrx, removeBand, setAttrs,
+  newChart, rename, removeTotal, reorder, resizeLine, serializeFrx, setPage, tableGrid, totalsOf, walk, type FrxNode, type ReportDataSource,
 } from './model';
+import { unwrap, wrap } from './Expression';
 import { cssColor, formatFont, parseFont } from './style';
 
 const source: ReportDataSource = {
@@ -174,5 +175,30 @@ describe('yerleştirme', () => {
     const tree = parseFrx('<Report><ReportPage Name="P"><DataBand Name="D"><TableObject Name="T" Width="100"><TableColumn Name="C1" Width="50"/><TableColumn Name="C2" Width="50"/><TableRow Name="R" Height="20"/></TableObject></DataBand></ReportPage></Report>');
     const table = byTag(tree, 'TableObject');
     expect(byTag(resizeLine(tree, table, table.children[0].id, 80), 'TableObject').attrs).toMatchObject({ Width: '130', Height: '20' });
+  });
+});
+
+describe('ifadeler ve grafik', () => {
+  it('ifadenin sonunu iç içe parantez ve tırnakla bulur', () => {
+    const text = 'a [IIf([A.B] > 1, "]", "x")] b';
+    expect(text.slice(2, endOfToken(text, 2) + 1)).toBe('[IIf([A.B] > 1, "]", "x")]');
+    expect(endOfToken('[A.B', 0)).toBe(-1);
+  });
+
+  it('metindeki ifade açılıp geri yazılır', () => {
+    for (const text of ['[A.B]', '[[A.B] * 2]', '[[A.B] + [A.C]]', '[1 + 2]', '[Row#]', '[Round([A.B], 2)]']) expect(wrap(unwrap(text)!)).toBe(text);
+    expect(unwrap('[A.B] TL')).toBeUndefined();
+    expect(unwrap('[A.B] / [A.C]')).toBeUndefined();
+  });
+
+  it('silinen toplamı kullanan hesaplama bütünüyle kalkar', () => {
+    const root = parseFrx('<Report><Dictionary><Total Name="T1" Evaluator="D"/></Dictionary><ReportPage Name="P"><DataBand Name="D"><TextObject Name="X" Text="KDV [[T1] * 0.2] / [T1] / [A.B]"/></DataBand></ReportPage></Report>');
+    expect(byTag(removeTotal(root, byTag(root, 'Total').id), 'TextObject').attrs.Text).toBe('KDV  /  / [A.B]');
+  });
+
+  it('yeni grafik kaynağın alanlarıyla gelir', () => {
+    const { attrs } = newChart('Chart1', { name: 'App', dataSources: [{ name: 'O', label: 'O', fields: [{ name: 'No', label: '', type: 'String' }, { name: 'Who', label: '', type: 'String' }, { name: 'Sum', label: '', type: 'Decimal' }] }] });
+    expect(attrs).toMatchObject({ DataSource: 'O', Category: '[O.Who]', Value: '[O.Sum]' });
+    expect(Object.values(attrs)).not.toContain(undefined);
   });
 });

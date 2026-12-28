@@ -18,9 +18,14 @@ namespace FrxDesigner;
 /// </summary>
 public static partial class TemplateSanitizer
 {
-    private static readonly HashSet<string> SystemVariables = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> SystemVariables = new(StringComparer.Ordinal)
     {
         "Date", "Page", "Page#", "PageN", "PageNofM", "TotalPages", "TotalPages#", "Row#", "AbsRow#"
+    };
+
+    private static readonly HashSet<string> ChartAttributes = new(StringComparer.Ordinal)
+    {
+        "ChartType", "Category", "Value", "Aggregate", "Title", "SortByValue", "ShowValues"
     };
 
     private static readonly HashSet<string> Elements = new(StringComparer.Ordinal)
@@ -29,7 +34,7 @@ public static partial class TemplateSanitizer
         "ReportTitleBand", "ReportSummaryBand", "PageHeaderBand", "PageFooterBand",
         "ColumnHeaderBand", "ColumnFooterBand", "DataHeaderBand", "DataBand", "DataFooterBand",
         "GroupHeaderBand", "GroupFooterBand", "ChildBand", "OverlayBand", "Sort",
-        "TextObject", "LineObject", "ShapeObject", "PictureObject", "BarcodeObject",
+        "TextObject", "LineObject", "ShapeObject", "PictureObject", "BarcodeObject", "ChartObject",
         "TableObject", "TableColumn", "TableRow", "TableCell"
     };
 
@@ -60,8 +65,11 @@ public static partial class TemplateSanitizer
         "Watermark.TextFill", "Watermark.TextFill.Color", "Watermark.ShowTextOnTop"
     };
 
-    // Bu alanlar koda parantezsiz girer; değerin tamamı tek bir veri ifadesi olmalıdır.
-    private static readonly HashSet<string> ExpressionAttributes = new(StringComparer.Ordinal) { "Condition", "Expression" };
+    // Bu alanların tamamı, dıştaki köşeli parantez olmadan, tek bir ifadedir.
+    private static readonly HashSet<string> ExpressionAttributes = new(StringComparer.Ordinal)
+    {
+        "Condition", "Expression", "Category", "Value"
+    };
 
     // Bu alanlar tip adı olarak çözülür. Doku dolgusu dış resim taşıyabildiği için yoktur.
     private static readonly HashSet<string> FillTypes = new(StringComparer.Ordinal)
@@ -80,17 +88,20 @@ public static partial class TemplateSanitizer
         "QR Code", "Datamatrix", "Code128", "Code39", "EAN13", "EAN8"
     };
 
-    [GeneratedRegex(@"\[([^\[\]]*)\]")]
-    private static partial Regex Token();
-
     [GeneratedRegex(@"^(ReportInfo\.(Name|Author|Version|Description|Created|Modified|CreatorVersion)|(Border|Fill|TextFill|Format|Barcode|StartCap|EndCap)(\.[A-Za-z]+){1,2})\z")]
     private static partial Regex AttributeGroup();
 
     [GeneratedRegex(@"^System\.(String|Int32|Decimal|DateTime|Boolean)\z")]
     private static partial Regex SafeDataType();
 
+    /// <summary>Şablonu denetler ve saklanabilir biçimde yeniden yazar; ifadeler yazıldığı gibi kalır.</summary>
     /// <exception cref="ReportTemplateException">Şablon izin verilmeyen bir öğe içeriyor.</exception>
-    public static string Sanitize(string templateContent, ReportSchema schema)
+    public static string Sanitize(string templateContent, ReportSchema schema) => Rewrite(templateContent, schema, compile: false);
+
+    /// <summary>Denetler ve ifadeleri FastReport'un derleyeceği güvenli C#'a çevirir; yalnızca rapor üretirken kullanılır.</summary>
+    internal static string Compile(string templateContent, ReportSchema schema) => Rewrite(templateContent, schema, compile: true);
+
+    private static string Rewrite(string templateContent, ReportSchema schema, bool compile)
     {
         var root = Parse(templateContent);
         if (root.Name != "Report")
@@ -102,7 +113,7 @@ public static partial class TemplateSanitizer
             .Select(total => (string?)total.Attribute("Name") ?? string.Empty)
             .Where(name => ReportSchema.Identifier().IsMatch(name))
             .ToHashSet(StringComparer.Ordinal);
-        var names = new Names(schema, totals);
+        var names = new Names(schema, totals, compile);
 
         var output = new StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n");
         Write(root, names, output, depth: 0);
@@ -150,9 +161,9 @@ public static partial class TemplateSanitizer
         foreach (var attribute in element.Attributes())
         {
             var attributeName = attribute.Name.ToString();
-            ValidateAttribute(name, attributeName, attribute.Value, names);
+            var value = ValidateAttribute(name, attributeName, attribute.Value, names);
             output.Append(' ').Append(attributeName).Append("=\"");
-            Escape(attribute.Value, output);
+            Escape(value, output);
             output.Append('"');
         }
 
@@ -191,11 +202,21 @@ public static partial class TemplateSanitizer
         }
     }
 
-    private static void ValidateAttribute(string element, string name, string value, Names names)
+    /// <summary>Değeri denetler ve çıktıya yazılacak halini döndürür.</summary>
+    private static string ValidateAttribute(string element, string name, string value, Names names)
     {
-        var isAllowed = Attributes.Contains(name) || AttributeGroup().IsMatch(name);
+        var isAllowed = Attributes.Contains(name) || AttributeGroup().IsMatch(name) || (element == "ChartObject" && ChartAttributes.Contains(name));
         if (isAllowed)
         {
+            if (ExpressionAttributes.Contains(name))
+            {
+                var code = Expression(value, names);
+                return names.Compile ? code : value;
+            }
+
+            // Grafik başlığı ifade olarak hesaplanmaz, yazıldığı gibi basılır.
+            if (name == "Title") return value;
+
             isAllowed = name switch
             {
                 // Nesne adları üretilen sınıfta alan adı olur.
@@ -204,48 +225,70 @@ public static partial class TemplateSanitizer
                 "ScriptLanguage" => value == "CSharp",
                 "ReferenceName" => names.Schema.DataSources.Any(source => value == $"{names.Schema.Name}.{source.Name}"),
                 "DataType" => SafeDataType().IsMatch(value),
+                "DataSource" when element == "ChartObject" => names.Schema.DataSources.Any(source => source.Name == value),
+                "ChartType" => value is "Column" or "Bar" or "Line" or "Pie",
+                "Aggregate" => value is "Sum" or "Count" or "Avg",
                 "Image" => IsBase64(value),
                 "Fill" or "TextFill" or "Watermark.TextFill" => FillTypes.Contains(value),
                 "Format" => FormatTypes.Contains(value),
                 "Barcode" => BarcodeTypes.Contains(value),
-                _ when ExpressionAttributes.Contains(name) =>
-                    Token().Match(value) is { Success: true } match &&
-                    match.Length == value.Length &&
-                    IsSafeToken(match.Groups[1].Value, names),
-                _ => HasOnlySafeTokens(value, names)
+                _ => true
             };
+            // Çift çözülme ihtimaline karşı ham karakter kodu kabul edilmez.
+            if (isAllowed && !value.Contains("&#", StringComparison.Ordinal) && ReplaceTokens(value, names) is { } text)
+            {
+                return names.Compile ? text : value;
+            }
         }
 
-        if (!isAllowed)
-        {
-            var shown = value.Length > 80 ? value[..80] + "…" : value;
-            throw Rejected($"'{element}' öğesindeki {name}=\"{shown}\" değeri");
-        }
+        throw Rejected($"'{element}' öğesindeki {name}=\"{Shorten(value)}\" değeri");
     }
 
-    private static bool HasOnlySafeTokens(string value, Names names)
+    /// <summary>Metindeki köşeli parantezli ifadeleri çevirir; parantezler eşleşmiyorsa null döner.</summary>
+    private static string? ReplaceTokens(string value, Names names)
     {
-        // Çift çözülme ihtimaline karşı ham karakter kodu da kabul edilmez.
-        if (value.Contains("&#", StringComparison.Ordinal))
+        var output = new StringBuilder();
+        for (var i = 0; i < value.Length; i++)
         {
-            return false;
+            if (value[i] == ']') return null;
+            if (value[i] != '[')
+            {
+                output.Append(value[i]);
+                continue;
+            }
+
+            var end = ExpressionCompiler.FindEnd(value, i);
+            if (end < 0) return null;
+            var token = value[(i + 1)..end];
+            output.Append(IsName(token, names) ? $"[{token}]" : $"[{Expression(token, names)}]");
+            i = end;
         }
 
-        return Token().Matches(value).All(match => IsSafeToken(match.Groups[1].Value, names)) &&
-               Token().Replace(value, string.Empty).IndexOfAny(['[', ']']) < 0;
+        return output.ToString();
     }
 
-    private static bool IsSafeToken(string token, Names names)
+    private static string Expression(string expression, Names names)
     {
-        if (SystemVariables.Contains(token) || names.Totals.Contains(token))
+        // Tek alan olduğu gibi kalır; FastReport onu kendi türüyle okur.
+        if (expression.StartsWith('[') && ExpressionCompiler.FindEnd(expression, 0) == expression.Length - 1 && IsName(expression[1..^1], names))
         {
-            return true;
+            return expression;
         }
 
-        return names.Schema.DataSources.Any(source =>
-            token.StartsWith($"{source.Name}.", StringComparison.Ordinal) &&
-            source.Fields.Any(field => field.Name == token[(source.Name.Length + 1)..]));
+        try
+        {
+            return new ExpressionCompiler(expression, names.Schema, names.Totals).Compile();
+        }
+        catch (FormatException exception)
+        {
+            throw new ReportTemplateException($"Hesaplama ifadesi hatalı: {exception.Message} İfade: {Shorten(expression)}", exception);
+        }
     }
+
+    private static bool IsName(string token, Names names) =>
+        SystemVariables.Contains(token) || names.Totals.Contains(token) || names.Schema.Find(token) is not null;
+
+    private static string Shorten(string value) => value.Length > 80 ? value[..80] + "…" : value;
 
     private static bool IsBase64(string value) =>
         Convert.TryFromBase64String(value, new byte[value.Length], out _);
@@ -268,8 +311,8 @@ public static partial class TemplateSanitizer
 
     private static ReportTemplateException Rejected(string what) => new(
         $"Rapor şablonunda izin verilmeyen içerik var: {what}. " +
-        "Şablonlarda kod, veri bağlantısı ve dış kaynak kullanılamaz; yalnızca yerleşim öğeleri ve " +
-        "raporun tanımlı veri alanları desteklenir.");
+        "Şablonlarda kod, veri bağlantısı ve dış kaynak kullanılamaz; yalnızca yerleşim öğeleri, " +
+        "raporun tanımlı veri alanları ve hesaplama ifadeleri desteklenir.");
 
-    private sealed record Names(ReportSchema Schema, HashSet<string> Totals);
+    private sealed record Names(ReportSchema Schema, HashSet<string> Totals, bool Compile);
 }

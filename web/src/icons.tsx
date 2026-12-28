@@ -26,6 +26,8 @@ const SHAPES = {
   picture: <><rect x="2.500" y="4" width="19" height="16" rx="1.500" fill="#d9ecff" stroke={GRAY} strokeWidth="1.500" /><circle cx="8" cy="9" r="2" fill="#f5b417" /><path fill={GREEN} d="m4 18.500 5-6 3.500 4 3-3.500 4.500 5.500z" /></>,
   table: <><path fill="#fff" stroke={PURPLE} strokeWidth="1.600" d="M3 4h18v16H3z" /><path fill={PURPLE} d="M3 4h18v5H3z" /><path stroke={PURPLE} strokeWidth="1.400" d="M9 9v11M15 9v11M3 14.500h18" /></>,
   qr: <><path fill="#1d2530" d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM13 13h3v3h-3zM18 13h3v3h-3zM13 18h3v3h-3zM18 18h3v3h-3z" /><path fill="#fff" d="M5 5h3v3H5zM16 5h3v3h-3zM5 16h3v3H5z" /></>,
+  chart: <><path fill={BLUE} d="M4 11h4v9H4z" /><path fill="#f47230" d="M10 5h4v15h-4z" /><path fill="#00b894" d="M16 8h4v12h-4z" /></>,
+  calc: <><path fill={BLUE} d="M4 3h16v18H4z" /><path fill="#fff" d="M6 5h12v4H6zM6 11h3v3H6zM10.500 11h3v3h-3zM15 11h3v3h-3zM6 16h3v3H6zM10.500 16h3v3h-3zM15 16h3v3h-3z" /></>,
   barcode: <path fill="#1d2530" d="M2 5h2v14H2zM6 5h1v14H6zM9 5h3v14H9zM14 5h1v14h-1zM17 5h2v14h-2zM21 5h1v14h-1z" />,
   source: <><path fill="#ffcf5c" stroke="#b97a00" strokeWidth="1.500" d="M4 6v12c0 4 16 4 16 0V6" /><ellipse cx="12" cy="6" rx="8" ry="3" fill="#ffe6a6" stroke="#b97a00" strokeWidth="1.500" /><path stroke="#b97a00" strokeWidth="1.500" d="M4 12c0 4 16 4 16 0" /></>,
   system: <><circle cx="12" cy="12" r="9" fill="#e8dffa" stroke={PURPLE} strokeWidth="1.800" /><path stroke={PURPLE} strokeWidth="2" strokeLinecap="round" d="M12 7v5l3.500 2" /></>,

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ExpressionDialog, ValueField, wrap } from './Expression';
 import { Canvas, DRAG_TYPE, bandKind, type Move } from './Canvas';
 import { Icon, type IconName } from './icons';
 import { tr, type Messages } from './messages';
 import {
-  MM, addDataTable, addTotal, append, cloneInto, createBand, defaultFormat, emptyReport, find, fmt, freeSpot, groupSorted, isBand, isObject, isSquareBarcode, newBarcode, node, num,
+  MM, addDataTable, addTotal, append, cloneInto, createBand, defaultFormat, emptyReport, find, fmt, freeSpot, groupSorted, isBand, isObject, isSquareBarcode, newBarcode, newChart, node, num,
   orderedBands, pageSize, pagesOf, parentOf, parseFrx, remove, removeBand, removeTotal, reorder, resizeLine, serializeFrx, setAttrs, totalsOf,
   uniqueName, update, type FrxNode, type ReportSchema,
 } from './model';
@@ -26,7 +27,7 @@ export interface ReportDesignerProps {
 
 interface History { past: FrxNode[]; root: FrxNode; future: FrxNode[]; saved: FrxNode }
 
-const TOOLS = ['text', 'line', 'shape', 'picture', 'table', 'barcode', 'qr'] as const;
+const TOOLS = ['text', 'line', 'shape', 'picture', 'table', 'chart', 'barcode', 'qr', 'calc'] as const;
 const SINGLE_BANDS = ['ReportTitleBand', 'PageHeaderBand', 'ColumnHeaderBand', 'ColumnFooterBand', 'ReportSummaryBand', 'PageFooterBand', 'OverlayBand'];
 const RIBBON_BANDS = ['ReportTitleBand', 'PageHeaderBand', 'DataHeaderBand', 'DataBand', 'ReportSummaryBand', 'PageFooterBand', 'DataFooterBand'] as const;
 const SYSTEM = [['Date', 'today'], ['Page#', 'pageNo'], ['TotalPages#', 'pageCount'], ['Row#', 'rowNo']] as const;
@@ -52,6 +53,7 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
   const [zoomChoice, setZoom] = useState<number | 'fit'>('fit');
   const [room, setRoom] = useState(0);
   const main = useRef<HTMLElement>(null);
+  const [calculation, setCalculation] = useState<{ bandId: string; cellId?: string; left?: number; top?: number }>();
   const [busy, setBusy] = useState<'save' | 'preview'>();
   const [notice, setNotice] = useState<{ text: string; error: boolean } | undefined>(() => (load(template).failed ? { text: t.invalidFile, error: true } : undefined));
   const [previewUrl, setPreviewUrl] = useState<string>();
@@ -122,9 +124,9 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
     return bands.find((band) => band.tag === 'DataBand') ?? bands[0];
   };
 
-  const place = (bandId: string, item: FrxNode, left: number, top: number) => {
+  const place = (bandId: string, item: FrxNode, left: number, top: number, base = root) => {
     const placed = { ...item, attrs: { ...item.attrs, Left: fmt(left), Top: fmt(top) } };
-    let next = append(root, bandId, placed);
+    let next = append(base, bandId, placed);
     const needed = top + num(placed, 'Height');
     if (num(find(next, bandId)!, 'Height', 37.8) < needed) next = setAttrs(next, bandId, { Height: fmt(needed) });
     commit(next);
@@ -144,6 +146,7 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
       case 'shape': return node('ShapeObject', { Name: uniqueName(root, 'Shape'), Width: '151.2', Height: '37.8' });
       case 'barcode': case 'qr':
         return newBarcode(uniqueName(root, 'Barcode'), value === 'qr' ? 'QR Code' : 'Code128');
+      case 'chart': return newChart(uniqueName(root, 'Chart'), schema);
       case 'picture': return node('PictureObject', { Name: uniqueName(root, 'Picture'), Width: '94.5', Height: '56.7' });
       case 'table': {
         const name = uniqueName(root, 'Table');
@@ -159,12 +162,35 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
 
   const addToBand = (payload: string) => {
     const band = targetBand();
+    if (payload === 'tool:chart' && (!band || band.tag === 'DataBand')) {
+      // Veri bandındaki grafik her satırda yeniden basılırdı; rapor özetine konur.
+      const summary = bands.find((item) => item.tag === 'ReportSummaryBand');
+      const host = summary ?? createBand(root, page, 'ReportSummaryBand');
+      const chart = createItem(payload);
+      const spot = freeSpot(host, num(chart, 'Width'), num(chart, 'Height'), pageSize(page).contentWidth);
+      place(host.id, chart, spot.left, spot.top, summary ? root : append(root, page.id, host));
+      return;
+    }
     if (!band) { setNotice({ text: t.needBand, error: true }); return; }
     const selected = active.length === 1 ? find(root, active[0]) : undefined;
     if (selected?.tag === 'TableCell' && payload.startsWith('token:')) { fillCell(payload, selected.id); return; }
+    if (payload === 'tool:calc') { setCalculation({ cellId: selected?.tag === 'TableCell' ? selected.id : undefined, bandId: band.id }); return; }
     const item = createItem(payload);
     const spot = freeSpot(band, num(item, 'Width'), num(item, 'Height'), pageSize(page).contentWidth);
     place(band.id, item, spot.left, spot.top);
+  };
+
+  /** Yeni hesaplama, ifadesi yazıldıktan sonra sayfaya konur. */
+  const addCalculation = (expression: string) => {
+    const { bandId, cellId, left, top } = calculation!;
+    setCalculation(undefined);
+    if (cellId) { commit(setAttrs(root, cellId, { Text: `${find(root, cellId)!.attrs.Text ?? ''}${wrap(expression)}` })); return; }
+    // Metin üreten ifadeye sayı biçimi verilmez.
+    const isNumber = !/"|^(UpperCase|LowerCase|Trim|Substring|Format|AddDays)/i.test(expression);
+    const item = createItem('tool:text');
+    const placed = { ...item, attrs: { ...item.attrs, Text: wrap(expression), ...(isNumber && { HorzAlign: 'Right', ...defaultFormat('Decimal') }) } };
+    const spot = left === undefined ? freeSpot(find(root, bandId)!, num(placed, 'Width'), num(placed, 'Height'), pageSize(page).contentWidth) : { left, top: top! };
+    place(bandId, placed, spot.left, spot.top);
   };
 
   /** Alan boş hücreye biçimiyle girer, dolu hücrede yazının sonuna eklenir. */
@@ -447,7 +473,7 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
             {pages.map((item, index) => <button key={item.id} type="button" aria-pressed={item === page} onClick={() => { setPageIndex(index); setSelection([]); }}>{item.attrs.Name}</button>)}
           </nav>
         )}
-        <Canvas
+        <Canvas schema={schema}
           page={page} selection={active} zoom={zoom} t={t}
           onSelect={(ids) => setSelection(ids)}
           onMove={move}
@@ -460,7 +486,7 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
             const needed = num(table, 'Top') + num(find(next, table.id)!, 'Height');
             commit(num(band, 'Height', 37.8) < needed ? setAttrs(next, band.id, { Height: fmt(needed) }) : next);
           }}
-          onDropItem={(payload, bandId, left, top) => place(bandId, createItem(payload), left, top)}
+          onDropItem={(payload, bandId, left, top) => (payload === 'tool:calc' ? setCalculation({ bandId, left, top }) : place(bandId, createItem(payload), left, top))}
         />
       </main>
 
@@ -468,6 +494,7 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
         <Properties key={active.join()} root={root} page={page} selection={active} schema={schema} fonts={fonts} t={t} onChange={commit} onSelect={setSelection} />
       </aside>
 
+      {calculation && <ExpressionDialog value="" root={root} schema={schema} t={t} onApply={addCalculation} onClose={() => setCalculation(undefined)} />}
       {previewUrl && (
         <div className="frx-preview" role="dialog" aria-modal="true" aria-label={t.preview}>
           <div>
@@ -512,26 +539,27 @@ function Totals({ root, page, bands, schema, t, onChange, onAdd }: {
     const source = schema.dataSources.find((item) => item.name === band.attrs.DataSource);
     return (source?.fields ?? [])
       .filter((field) => type === 'Count' || field.type === 'Decimal' || field.type === 'Int32')
-      .map((field) => ({ value: `${band.attrs.Name}|${source!.name}.${field.name}`, label: `${source!.label} › ${field.label}` }));
+      .map((field) => ({ value: `${source!.name}.${field.name}`, label: `${source!.label} › ${field.label}` }));
   });
   const [field, setField] = useState('');
   const hosts = bands.filter((band) => /^(GroupFooter|DataFooter|ReportSummary|PageFooter|ColumnFooter)Band$/.test(band.tag));
   const [host, setHost] = useState('');
-  const chosenField = fields.some((item) => item.value === field) ? field : fields[0]?.value;
+  const chosenField = field || (fields[0] ? `[${fields[0].value}]` : '');
   const chosenHost = hosts.find((band) => band.attrs.Name === host) ?? hosts[0];
 
   const add = () => {
-    const [evaluator, path] = chosenField!.split('|');
+    // Toplam, ifadede geçen kaynağın bandında biriktirilir.
+    const evaluator = (dataBands.find((band) => chosenField.includes(`[${band.attrs.DataSource}.`)) ?? dataBands[0]).attrs.Name;
     const name = uniqueName(root, 'Total');
     // Toplamın basılacağı bant yoksa rapor özeti açılır.
     const target = chosenHost ?? createBand(root, page, 'ReportSummaryBand');
     const base = chosenHost ? root : append(root, page.id, target);
     const next = addTotal(base, {
-      Name: name, ...(type !== 'Sum' && { TotalType: type }), ...(type !== 'Count' && { Expression: `[${path}]` }),
+      Name: name, ...(type !== 'Sum' && { TotalType: type }), ...(type !== 'Count' && { Expression: chosenField }),
       Evaluator: evaluator, PrintOn: target.attrs.Name,
     });
     // Toplam, topladığı sütunun altına hizalanır.
-    const column = bands.find((band) => band.attrs.Name === evaluator)?.children.find((item) => item.tag === 'TextObject' && item.attrs.Text === `[${path}]`);
+    const column = bands.find((band) => band.attrs.Name === evaluator)?.children.find((item) => item.tag === 'TextObject' && item.attrs.Text === wrap(chosenField));
     const { contentWidth } = pageSize(page);
     const width = column ? num(column, 'Width', 100) : 113.4;
     const spot = freeSpot(target, width, 18.9, contentWidth, column ? num(column, 'Left') : contentWidth - width);
@@ -556,13 +584,11 @@ function Totals({ root, page, bands, schema, t, onChange, onAdd }: {
       {!open ? <button type="button" disabled={!dataBands.length} title={dataBands.length ? undefined : t.totalHint} onClick={() => setOpen(true)}>{t.addTotal}</button> : (
         <div className="frx-form">
           <Field label={t.totalType}>
-            <select value={type} onChange={(event) => setType(event.target.value)}>
+            <select value={type} onChange={(event) => { setType(event.target.value); setField(''); }}>
               {(['Sum', 'Count', 'Avg', 'Min', 'Max'] as const).map((name) => <option key={name} value={name}>{t[name]}</option>)}
             </select>
           </Field>
-          <Field label={t.totalField}>
-            <select value={chosenField} onChange={(event) => setField(event.target.value)}>{fields.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
-          </Field>
+          <ValueField label={t.totalField} value={chosenField} options={fields} root={root} schema={schema} t={t} onChange={setField} />
           <Field label={t.totalBand}>
             <select value={chosenHost?.attrs.Name ?? ''} onChange={(event) => setHost(event.target.value)}>
               {!hosts.length && <option value="">{t.ReportSummaryBand}</option>}

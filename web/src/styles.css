@@ -76,7 +76,9 @@
 .frx-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .frx-item:hover { border-color: #e2a13a; background: #fff4de; }
 .frx-item:focus-visible { outline: 2px solid var(--frx-accent); outline-offset: 1px; }
+.frx-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .frx-tools > .frx-item { margin: 0; }
+.frx-tools > .frx-item:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .frx-field { display: grid; gap: 3px; }
 .frx-field > span:first-child { font-size: 12px; color: var(--frx-muted); }
 .frx-field > textarea { resize: vertical; }
@@ -141,3 +143,15 @@
 .frx-line-grip.is-x { width: 7px; margin-left: -4px; cursor: col-resize; }
 .frx-line-grip.is-y { height: 7px; margin-top: -4px; cursor: row-resize; }
 .frx-line-grip:is(:hover, .is-active) { background: rgb(23 99 198 / .45); }
+
+.frx-chart { display: block; background: #fff; font-family: Arial, sans-serif; }
+.frx-warning { margin: 0; padding: 6px 8px; border: 1px solid #e0b252; border-radius: 4px; background: #fff6e0; }
+.frx-designer .frx-fx { flex: none; font-style: italic; font-family: Georgia, serif; }
+.frx-row > select { min-width: 0; flex: 1; }
+.frx-dialog { position: absolute; inset: 0; z-index: 10; display: flex; align-items: flex-start; justify-content: center; padding: 90px 14px 14px; background: rgb(20 28 40 / .45); }
+.frx-dialog > div { display: grid; gap: 10px; width: min(560px, 100%); padding: 16px; border-radius: 8px; background: #fff; box-shadow: 0 12px 40px rgb(0 0 0 / .3); }
+.frx-designer .frx-dialog h3 { margin: 0; padding: 0; border: 0; background: none; }
+.frx-dialog textarea { width: 100%; font: 14px/1.5 Consolas, monospace; }
+.frx-operators { display: flex; flex-wrap: wrap; gap: 4px; }
+.frx-designer .frx-operators button { min-width: 34px; justify-content: center; }
+.frx-actions { display: flex; gap: 8px; justify-content: flex-end; }

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { ExpressionDialog, ValueField, unwrap, wrap } from './Expression';
 import type { Messages } from './messages';
 import {
-  BARCODES, FORMATS, MM, append, barcodeAttrs, changeTable, find, fmt, groupSorted, isSquareBarcode, mergeCells, resizeLine, node, num, pageSize, parentOf, remove, rename, setAttrs, setPage, tableGrid, walk,
+  BARCODES, CHART_TYPES, FORMATS, MM, append, barcodeAttrs, changeTable, chartData, find, fmt, groupSorted, isSquareBarcode, mergeCells, resizeLine, node, num, pageSize, parentOf, remove, rename, setAttrs, setPage, tableGrid, walk,
   type FrxNode, type ReportSchema,
 } from './model';
 import { formatFont, fromHex, parseFont, toHex } from './style';
@@ -145,9 +146,7 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange, 
           </>
         )}
         {item.tag === 'GroupHeaderBand' && (
-          <Field label={t.groupBy}>
-            <select value={attrs.Condition?.slice(1, -1) ?? ''} onChange={(event) => set({ Condition: `[${event.target.value}]` })}>{fieldOptions}</select>
-          </Field>
+          <ValueField label={t.groupBy} value={attrs.Condition ?? ''} options={allFields} root={root} schema={schema} t={t} onChange={(Condition) => set({ Condition })} />
         )}
         {/^(DataHeader|GroupHeader|DataFooter|GroupFooter)Band$/.test(item.tag) && check(t.repeat, 'RepeatOnEveryPage')}
         {/^(Data|GroupHeader|ReportSummary)Band$/.test(item.tag) && check(t.newPage, 'StartNewPage')}
@@ -174,13 +173,14 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange, 
 
   return (
     <>
-      <h3>{({ TextObject: t.text, TableCell: t.table, LineObject: t.line, ShapeObject: t.shape, PictureObject: t.picture, BarcodeObject: t.barcode, TableObject: t.table } as Record<string, string>)[item.tag] ?? item.tag}</h3>
+      <h3>{({ TextObject: t.text, TableCell: t.table, LineObject: t.line, ShapeObject: t.shape, PictureObject: t.picture, BarcodeObject: t.barcode, ChartObject: t.chart, TableObject: t.table } as Record<string, string>)[item.tag] ?? item.tag}</h3>
       {isText && (
         <>
           <Field label={t.content}><Commit type="textarea" value={attrs.Text ?? ''} onCommit={(value) => set({ Text: value })} /></Field>
           <select value="" aria-label={t.insertField} onChange={(event) => set({ Text: `${attrs.Text ?? ''}[${event.target.value}]` })}>
             <option value="">{t.insertField}</option>{fieldOptions}
           </select>
+          <CalculationButton text={attrs.Text ?? ''} root={root} schema={schema} t={t} onChange={(Text) => set({ Text })} />
           <Field label={t.font}>
             <select value={font.family} onChange={(event) => setFont({ family: event.target.value })}>
               {[...new Set([font.family, ...fonts])].map((name) => <option key={name}>{name}</option>)}
@@ -221,12 +221,39 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange, 
           })}>
             <option value="">{t.insertField}</option>{fieldOptions}
           </select>
+          <CalculationButton text={Object.values(BARCODES).includes(attrs.Text ?? '') ? '' : attrs.Text ?? ''} root={root} schema={schema} t={t} onChange={(Text) => set({ Text, AllowExpressions: 'true' })} />
           {attrs.Barcode !== 'QR Code' && <p className="frx-muted">{attrs.Barcode?.startsWith('EAN') ? t.digitsHint : t.barcodeHint}</p>}
           {check(t.showText, 'ShowText', true)}
           {attrs.Barcode === 'QR Code' && select(t.errorCorrection, 'Barcode.ErrorCorrection', [['L', '%7'], ['M', '%15'], ['Q', '%25'], ['H', '%30']], 'L')}
           {color(t.barcodeColor, 'Barcode.Color', '#000000')}
         </>
       )}
+      {item.tag === 'ChartObject' && (() => {
+        const source = schema.dataSources.find((other) => other.name === attrs.DataSource);
+        const options = allFields.filter((field) => field.value.startsWith(`${attrs.DataSource}.`));
+        return (
+          <>
+            {parentOf(root, item.id)?.tag === 'DataBand' && <p className="frx-warning">{t.chartInData}</p>}
+            {select(t.chartType, 'ChartType', CHART_TYPES.map((type): [string, string] => [type, t[type]]), 'Column')}
+            <Field label={t.chartTitle}><Commit type="text" value={attrs.Title ?? ''} onCommit={(value) => set({ Title: value || undefined })} /></Field>
+            <Field label={t.dataSource}>
+              <select value={source?.name ?? ''} onChange={(event) => set(chartData(schema.dataSources.find((other) => other.name === event.target.value)!))}>
+                {!source && <option value="">—</option>}
+                {schema.dataSources.map((other) => <option key={other.name} value={other.name}>{other.label}</option>)}
+              </select>
+            </Field>
+            <ValueField label={t.category} value={attrs.Category ?? ''} options={options} root={root} schema={schema} t={t} onChange={(Category) => set({ Category })} />
+            {select(t.totalType, 'Aggregate', [['Sum', t.Sum], ['Avg', t.Avg], ['Count', t.Count]], 'Sum')}
+            {attrs.Aggregate !== 'Count' && (
+              <ValueField label={t.value} value={attrs.Value ?? ''} root={root} schema={schema} t={t} onChange={(Value) => set({ Value })}
+                options={options.filter((field) => source?.fields.some((other) => `${source.name}.${other.name}` === field.value && /^(Decimal|Int32)$/.test(other.type)))} />
+            )}
+            {check(t.showValues, 'ShowValues', true)}
+            {attrs.ChartType !== 'Pie' && check(t.sortByValue, 'SortByValue')}
+            <p className="frx-muted">{t.chartHint}</p>
+          </>
+        );
+      })()}
       {item.tag === 'PictureObject' && (
         <label className="frx-button">{t.chooseImage}
           <input type="file" accept="image/png,image/jpeg" hidden onChange={async (event) => {
@@ -251,7 +278,7 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange, 
         </>
       )}
       {item.tag !== 'LineObject' && item.tag !== 'TableObject' && color(t.fill, 'Fill.Color')}
-      {(isText || item.tag === 'PictureObject') && (
+      {(isText || item.tag === 'PictureObject' || item.tag === 'ChartObject') && (
         <Field label={t.border} group>
           <span className="frx-row">
             {([['Left', t.left], ['Top', t.top], ['Right', t.right], ['Bottom', t.bottom]] as const).map(([side, label]) => (
@@ -262,6 +289,19 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange, 
       )}
       {item.tag !== 'TableObject' && item.tag !== 'BarcodeObject' && color(t.borderColor, 'Border.Color', '#000000')}
       {item.tag !== 'TableCell' && <NameField item={item} root={root} t={t} onChange={onChange} />}
+    </>
+  );
+}
+
+/** Metnin tamamı bir hesaplamaysa onu düzenler, değilse sona yenisini ekler. */
+function CalculationButton({ text, root, schema, t, onChange }: { text: string; root: FrxNode; schema: ReportSchema; t: Messages; onChange: (text: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const current = unwrap(text);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>{current ? t.editCalculation : t.addCalculation}</button>
+      {open && <ExpressionDialog value={current ?? ''} root={root} schema={schema} t={t} onClose={() => setOpen(false)}
+        onApply={(expression) => { setOpen(false); onChange(current ? wrap(expression) : text + wrap(expression)); }} />}
     </>
   );
 }

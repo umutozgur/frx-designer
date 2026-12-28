@@ -253,7 +253,33 @@ export function removeTotal(root: FrxNode, id: string): FrxNode {
   const token = `[${find(root, id)?.attrs.Name}]`;
   const next = remove(root, new Set([id]));
   return walk(next).filter((item) => item.attrs.Text?.includes(token))
-    .reduce((tree, item) => setAttrs(tree, item.id, { Text: item.attrs.Text.split(token).join('') }), next);
+    .reduce((tree, item) => setAttrs(tree, item.id, { Text: dropTokens(item.attrs.Text, token) }), next);
+}
+
+/** Açılan köşeli parantezin kapandığı yer; iç içe parantezler ve tırnaklı metin gözetilir. Yoksa -1. */
+export function endOfToken(text: string, start: number): number {
+  let depth = 0;
+  let quoted = false;
+  for (let i = start; i < text.length; i++) {
+    if (text[i] === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (text[i] === '[') depth++;
+    else if (text[i] === ']' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** Aranan alanı içeren ifadeleri bütünüyle çıkarır; hesaplamanın yarısı kalmaz. */
+function dropTokens(text: string, token: string): string {
+  let result = '';
+  for (let i = 0; i < text.length; i++) {
+    const end = text[i] === '[' ? endOfToken(text, i) : -1;
+    if (end < 0) { result += text[i]; continue; }
+    const part = text.slice(i, end + 1);
+    if (!part.includes(token)) result += part;
+    i = end;
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------- hazır yapılar
@@ -503,4 +529,29 @@ export function reorder(root: FrxNode, ids: string[], where: 'front' | 'back'): 
     return { ...item, children: where === 'front' ? [...rest, ...moved] : [...moved, ...rest] };
   };
   return change(root);
+}
+
+// ---------------------------------------------------------------- grafik
+
+export const CHART_TYPES = ['Column', 'Bar', 'Line', 'Pie'] as const;
+
+/** Kaynağa uygun ilk kategori ve değer; sayı alanı yoksa kayıtlar sayılır. */
+export function chartData(source: ReportDataSource): Record<string, string | undefined> {
+  const value = source.fields.find((field) => field.type === 'Decimal') ?? source.fields.find((field) => field.type === 'Int32');
+  // İlk metin alanı çoğunlukla her satırda farklı bir numaradır; varsa sonraki seçilir.
+  const names = source.fields.filter((field) => field.type === 'String');
+  const category = names[1] ?? names[0] ?? source.fields[0];
+  return {
+    DataSource: source.name, Category: `[${source.name}.${category.name}]`,
+    Value: value && `[${source.name}.${value.name}]`, Aggregate: value ? undefined : 'Count',
+  };
+}
+
+export function newChart(name: string, schema: ReportSchema): FrxNode {
+  const source = schema.dataSources.find((item) => item.fields.some((field) => field.type === 'Decimal' || field.type === 'Int32')) ?? schema.dataSources[0];
+  const data = source ? chartData(source) : {};
+  return node('ChartObject', {
+    Name: name, Width: '378', Height: '226.8', ChartType: 'Column',
+    ...Object.fromEntries(Object.entries(data).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+  });
 }

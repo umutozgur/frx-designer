@@ -1,6 +1,7 @@
 import { useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Messages } from './messages';
-import { MM, cellRange, fmt, isObject, isSquareBarcode, num, orderedBands, pageSize, tableGrid, type FrxNode } from './model';
+import { ChartPreview } from './ChartPreview';
+import { MM, cellRange, fmt, isObject, isSquareBarcode, num, orderedBands, pageSize, tableGrid, type FrxNode, type ReportSchema } from './model';
 import { boxStyle, cssColor, imageUrl, textStyle } from './style';
 
 export interface Move { id: string; bandId: string; left: number; top: number; width: number; height: number }
@@ -10,6 +11,7 @@ interface Props {
   selection: string[];
   zoom: number;
   t: Messages;
+  schema: ReportSchema;
   onSelect: (ids: string[]) => void;
   onMove: (moves: Move[]) => void;
   onBandHeight: (id: string, height: number) => void;
@@ -32,7 +34,7 @@ const snap = (value: number, free: boolean) => (free ? value : Math.round(value 
 export const bandKind = (tag: string) => (tag.startsWith('Group') ? 'group' : tag === 'DataBand' ? 'data' : /^(Data|Column)/.test(tag) ? 'columns'
   : tag === 'ReportTitleBand' ? 'title' : tag === 'ReportSummaryBand' ? 'summary' : tag.startsWith('Page') ? 'page' : 'other');
 
-export function Canvas({ page, selection, zoom, t, onSelect, onMove, onBandHeight, onText, onDropItem, onDropCell, onLineSize }: Props) {
+export function Canvas({ schema, page, selection, zoom, t, onSelect, onMove, onBandHeight, onText, onDropItem, onDropCell, onLineSize }: Props) {
   const [drag, setDrag] = useState<Drag>();
   const [editing, setEditing] = useState<string>();
   const [marquee, setMarquee] = useState<Box>();
@@ -203,7 +205,7 @@ export function Canvas({ page, selection, zoom, t, onSelect, onMove, onBandHeigh
         {editing === item.id ? (
           <InlineText item={item} onClose={() => setEditing(undefined)} onText={onText} />
         ) : (
-          <ObjectBody item={item} selection={selection} editing={editing} onText={onText} onEdit={(id) => { setEditing(id); if (id) onSelect([id]); }} />
+          <ObjectBody item={item} schema={schema} t={t} selection={selection} editing={editing} onText={onText} onEdit={(id) => { setEditing(id); if (id) onSelect([id]); }} />
         )}
         {selected && selection.length === 1 && editing !== item.id && HANDLES.map((handle) => (
           <span key={handle} className={`frx-handle is-${handle}`} onPointerDown={(event) => startObject(event, item, handle)} />
@@ -323,8 +325,8 @@ function TableLines({ item, drag, onStart }: { item: FrxNode; drag?: Drag; onSta
   }));
 }
 
-function ObjectBody({ item, selection, editing, onText, onEdit }: {
-  item: FrxNode; selection: string[]; editing?: string; onText: (id: string, text: string) => void; onEdit: (id?: string) => void;
+function ObjectBody({ item, schema, t, selection, editing, onText, onEdit }: {
+  item: FrxNode; schema: ReportSchema; t: Messages; selection: string[]; editing?: string; onText: (id: string, text: string) => void; onEdit: (id?: string) => void;
 }) {
   switch (item.tag) {
     case 'TextObject':
@@ -348,6 +350,8 @@ function ObjectBody({ item, selection, editing, onText, onEdit }: {
       const url = imageUrl(item.attrs.Image);
       return <div className={`frx-fill${url ? '' : ' frx-placeholder'}`} style={boxStyle(item)}>{url && <img src={url} alt="" draggable={false} />}</div>;
     }
+    case 'ChartObject':
+      return <ChartPreview item={item} schema={schema} t={t} />;
     case 'BarcodeObject': {
       // Temsili çizim: gerçek kod, veriyle birlikte sunucuda üretilir.
       const color = cssColor(item.attrs['Barcode.Color'], '#000');

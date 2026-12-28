@@ -53,6 +53,12 @@ public sealed partial class ReportSchema
         return dataSet;
     }
 
+    /// <summary>"Kaynak.Alan" adındaki alanı bulur.</summary>
+    internal ReportField? Find(string path) => DataSources
+        .Where(source => path.StartsWith($"{source.Name}.", StringComparison.Ordinal))
+        .SelectMany(source => source.Fields.Where(field => field.Name == path[(source.Name.Length + 1)..]))
+        .FirstOrDefault();
+
     internal static Type ClrType(ReportFieldType type) => type switch
     {
         ReportFieldType.Int32 => typeof(int),

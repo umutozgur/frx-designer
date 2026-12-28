@@ -1,6 +1,7 @@
 using System.Data;
 using FastReport;
-using FastReport.Export.PdfSimple;
+using FastReport.Utils;
+using FrxPdf;
 
 namespace FrxDesigner;
 
@@ -13,6 +14,8 @@ public static class ReportRenderer
         FontManager.AddSubstituteFont("Arial", "Liberation Sans");
         FontManager.AddSubstituteFont("Times New Roman", "Liberation Serif");
         FontManager.AddSubstituteFont("Courier New", "Liberation Mono");
+        // Kayıt, şablondaki öğenin tanınmasını ve derlenen ifadelerin ReportFunctions'a erişmesini sağlar.
+        RegisteredObjects.Add(typeof(ChartObject), "ReportPage", 0);
     }
 
     /// <summary>
@@ -23,7 +26,7 @@ public static class ReportRenderer
     /// <exception cref="ReportTemplateException">Şablon geçersiz veya çalıştırılamıyor.</exception>
     public static byte[] RenderPdf(string template, ReportSchema schema, DataSet data)
     {
-        var safeTemplate = TemplateSanitizer.Sanitize(template, schema);
+        var safeTemplate = TemplateSanitizer.Compile(template, schema);
         using var report = new Report();
         try
         {
@@ -40,7 +43,7 @@ public static class ReportRenderer
         }
 
         using var stream = new MemoryStream();
-        using var export = new PDFSimpleExport { ImageDpi = 200, JpegQuality = 90 };
+        using var export = new PdfExport();
         report.Export(export, stream);
         return stream.ToArray();
     }
