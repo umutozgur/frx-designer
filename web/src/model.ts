@@ -350,3 +350,157 @@ export function barcodeAttrs(type: string, item?: FrxNode): Record<string, strin
 export const newBarcode = (name: string, type: string) => node('BarcodeObject', {
   Name: name, ...Object.fromEntries(Object.entries(barcodeAttrs(type)).filter((entry): entry is [string, string] => entry[1] !== undefined)),
 });
+
+// ---------------------------------------------------------------- tablo
+
+type Span = 'ColSpan' | 'RowSpan';
+const spanOf = (cell: FrxNode, name: Span) => Math.max(1, num(cell, name, 1));
+const withSpan = (cell: FrxNode, name: Span, value: number): FrxNode => {
+  const { [name]: _, ...attrs } = cell.attrs;
+  return { ...cell, attrs: value > 1 ? { ...attrs, [name]: String(value) } : attrs };
+};
+
+/** Birleştirilmiş hücrenin altında kalanlar dosyada durur ama basılmaz; `covered` onların kimlikleridir. */
+export function tableGrid(table: FrxNode) {
+  const columns = table.children.filter((child) => child.tag === 'TableColumn');
+  const rows = table.children.filter((child) => child.tag === 'TableRow');
+  const cells = rows.map((row) => {
+    const own = row.children.filter((child) => child.tag === 'TableCell');
+    return columns.map((_, x) => own[x] ?? node('TableCell', {}));
+  });
+  const covered = new Set<string>();
+  cells.forEach((line, y) => line.forEach((cell, x) => {
+    if (covered.has(cell.id)) return;
+    for (let dy = 0; dy < spanOf(cell, 'RowSpan'); dy += 1) {
+      for (let dx = 0; dx < spanOf(cell, 'ColSpan'); dx += 1) {
+        const other = cells[y + dy]?.[x + dx];
+        if (other && other !== cell) covered.add(other.id);
+      }
+    }
+  }));
+  return { columns, rows, cells, covered };
+}
+
+/** İki hücre arasındaki dikdörtgenin görünen hücreleri; `from` başta. Alan, değdiği birleşik hücreleri bütünüyle içerir. */
+export function cellRange(table: FrxNode, from: string, to: string): string[] {
+  const { cells, covered } = tableGrid(table);
+  const visible = cells.flatMap((line, y) => line.map((cell, x) => ({
+    id: cell.id, x, y, right: x + spanOf(cell, 'ColSpan') - 1, bottom: y + spanOf(cell, 'RowSpan') - 1,
+  }))).filter((cell) => !covered.has(cell.id));
+  const ends = visible.filter((cell) => cell.id === from || cell.id === to);
+  if (!ends.some((cell) => cell.id === from)) return [to];
+  const box = { x: Infinity, y: Infinity, right: 0, bottom: 0 };
+  let inside = ends;
+  for (let count = 0; count !== inside.length;) {
+    count = inside.length;
+    for (const cell of inside) {
+      box.x = Math.min(box.x, cell.x); box.y = Math.min(box.y, cell.y);
+      box.right = Math.max(box.right, cell.right); box.bottom = Math.max(box.bottom, cell.bottom);
+    }
+    inside = visible.filter((cell) => cell.x <= box.right && cell.right >= box.x && cell.y <= box.bottom && cell.bottom >= box.y);
+  }
+  return [from, ...inside.map((cell) => cell.id).filter((id) => id !== from)];
+}
+
+/** `ids`, cellRange sonucudur. Yazılar sol üst hücrede toplanır; döndürülen `id` o hücrenindir. */
+export function mergeCells(root: FrxNode, table: FrxNode, ids: string[]): { root: FrxNode; id: string } {
+  const { cells } = tableGrid(table);
+  const picked = cells.flatMap((line, y) => line.map((cell, x) => ({ cell, x, y }))).filter(({ cell }) => ids.includes(cell.id));
+  const [first] = picked;
+  const right = Math.max(...picked.map(({ cell, x }) => x + spanOf(cell, 'ColSpan')));
+  const bottom = Math.max(...picked.map(({ cell, y }) => y + spanOf(cell, 'RowSpan')));
+  const text = picked.map(({ cell }) => cell.attrs.Text).filter(Boolean).join(' ');
+  const next = picked.reduce((tree, { cell }) => setAttrs(tree, cell.id, cell === first.cell
+    ? { Text: text, ColSpan: right - first.x > 1 ? String(right - first.x) : undefined, RowSpan: bottom - first.y > 1 ? String(bottom - first.y) : undefined }
+    : { Text: '', ColSpan: undefined, RowSpan: undefined }), root);
+  return { root: next, id: first.cell.id };
+}
+
+const transpose = (cells: FrxNode[][]) => (cells[0] ?? []).map((_, x) => cells.map((line) => line[x]));
+
+/** Seçili hücrenin yanına satır/sütun ekler ya da onunkini siler; birleşik hücreler genişler veya daralır. */
+export function changeTable(root: FrxNode, table: FrxNode, cellId: string, action: 'add' | 'remove', what: 'column' | 'row'): FrxNode {
+  const { columns, rows, cells, covered } = tableGrid(table);
+  const span: Span = what === 'column' ? 'ColSpan' : 'RowSpan';
+  const lines = what === 'column' ? cells : transpose(cells);
+  const line = lines.find((items) => items.some((cell) => cell.id === cellId))!;
+  const start = line.findIndex((cell) => cell.id === cellId);
+  const at = action === 'add' ? start + spanOf(line[start], span) - 1 : start;
+  const size = (cell: FrxNode) => (covered.has(cell.id) ? 1 : spanOf(cell, span));
+  const blank = ({ attrs: { ColSpan: _, RowSpan: __, ...attrs } }: FrxNode) => node('TableCell', { ...attrs, Text: '' });
+
+  const changed = lines.map((items) => items.flatMap((cell, index) => {
+    const end = index + size(cell) - 1;
+    if (action === 'add') {
+      const grown = index <= at && end > at ? withSpan(cell, span, size(cell) + 1) : cell;
+      return index === at ? [grown, blank(cell)] : [grown];
+    }
+    if (index === at) return [];
+    // Silinen sütunda başlayan birleşik hücre bir sonrakine taşınır.
+    if (index === at + 1 && size(items[at]) > 1) return [withSpan(items[at], span, size(items[at]) - 1)];
+    return index < at && end >= at ? [withSpan(cell, span, size(cell) - 1)] : [cell];
+  }));
+
+  const splice = (items: FrxNode[], tag: string) => items.flatMap((item, index) => {
+    if (index !== at) return [item];
+    return action === 'add' ? [item, node(tag, { ...item.attrs })] : [];
+  });
+  const nextColumns = what === 'column' ? splice(columns, 'TableColumn') : columns;
+  const nextRows = what === 'row' ? splice(rows, 'TableRow') : rows;
+  const grid = what === 'column' ? changed : transpose(changed);
+  const total = (items: FrxNode[], name: string, fallback: number) => fmt(items.reduce((sum, item) => sum + num(item, name, fallback), 0));
+  // FastReport adları benzersiz ister; hepsi baştan adlandırılır.
+  const prefix = table.attrs.Name;
+  const named = (item: FrxNode, name: string, children = item.children): FrxNode => ({ ...item, attrs: { ...item.attrs, Name: name }, children });
+  return update(root, table.id, (item) => ({
+    ...item,
+    attrs: { ...item.attrs, Width: total(nextColumns, 'Width', 66.15), Height: total(nextRows, 'Height', 18.9) },
+    children: [
+      ...item.children.filter((child) => child.tag !== 'TableColumn' && child.tag !== 'TableRow'),
+      ...nextColumns.map((column, x) => named(column, `${prefix}_C${x + 1}`)),
+      ...nextRows.map((row, y) => named(row, `${prefix}_R${y + 1}`, grid[y].map((cell, x) => named(cell, `${prefix}_${y + 1}_${x + 1}`)))),
+    ],
+  }));
+}
+
+/** Sütun genişliğini ya da satır yüksekliğini değiştirir; tablonun kendi boyutu da güncellenir. */
+export function resizeLine(root: FrxNode, table: FrxNode, lineId: string, size: number): FrxNode {
+  return update(root, table.id, (item) => {
+    const children = item.children.map((child) => (child.id === lineId
+      ? { ...child, attrs: { ...child.attrs, [child.tag === 'TableColumn' ? 'Width' : 'Height']: fmt(Math.max(MM, size)) } } : child));
+    const total = (tag: string, name: string, fallback: number) =>
+      fmt(children.filter((child) => child.tag === tag).reduce((sum, child) => sum + num(child, name, fallback), 0));
+    return { ...item, children, attrs: { ...item.attrs, Width: total('TableColumn', 'Width', 66.15), Height: total('TableRow', 'Height', 18.9) } };
+  });
+}
+
+// ---------------------------------------------------------------- yerleştirme
+
+/** Bantta başka nesneye binmeyen ilk yer; `left` verilirse yalnızca o hizada aranır. */
+export function freeSpot(band: FrxNode, width: number, height: number, contentWidth: number, left?: number): { left: number; top: number } {
+  const boxes = band.children.filter(isObject).map((item) => {
+    const x = num(item, 'Left'); const y = num(item, 'Top');
+    return { x, y, right: x + num(item, 'Width', 100), bottom: y + num(item, 'Height', 18.9) };
+  });
+  const ascending = (a: number, b: number) => a - b;
+  const lefts = left === undefined ? [0, ...boxes.map((box) => box.right + 2 * MM)].sort(ascending) : [left];
+  for (const top of [0, ...boxes.map((box) => box.bottom)].sort(ascending)) {
+    for (const x of lefts) {
+      const fits = x === lefts[0] || x + width <= contentWidth;
+      if (fits && !boxes.some((box) => x < box.right && x + width > box.x && top < box.bottom && top + height > box.y)) return { left: x, top };
+    }
+  }
+  return { left: lefts[0], top: Math.max(0, ...boxes.map((box) => box.bottom)) };
+}
+
+/** Nesneleri bandın içinde en öne ya da en arkaya alır (sonraki, öncekinin üstüne basılır). */
+export function reorder(root: FrxNode, ids: string[], where: 'front' | 'back'): FrxNode {
+  const change = (item: FrxNode): FrxNode => {
+    const children = item.children.map(change);
+    const moved = children.filter((child) => ids.includes(child.id));
+    if (!moved.length) return { ...item, children };
+    const rest = children.filter((child) => !ids.includes(child.id));
+    return { ...item, children: where === 'front' ? [...rest, ...moved] : [...moved, ...rest] };
+  };
+  return change(root);
+}

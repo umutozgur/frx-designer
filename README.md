@@ -75,7 +75,12 @@ import 'frx-designer/styles.css';
 </div>
 ```
 
-İngilizce için `messages={en}`, yazı tipleri için `fonts={[...]}`, çıkış uyarısı için `onDirtyChange` verilir.
+İngilizce için `messages={en}`, yazı tipleri için `fonts={[...]}`, çıkış uyarısı için `onDirtyChange` verilir. İndirilen
+dosyaların adı `fileName` ile değişir.
+
+Kısayollar: Ctrl+S kaydet, Ctrl+Z/Y geri al/yinele, Ctrl+C/V/D kopyala/yapıştır/çoğalt, Ctrl+A tümünü seç, oklar taşı
+(Shift ile 0,1 mm), Ctrl+tekerlek yakınlaştır, sürüklerken Alt yapışmayı kapatır. Tabloda ilk tıklama tabloyu, ikincisi
+hücreyi seçer; çift tıklama yazıyı açar, Tab sonraki hücreye geçer, Shift+tıklama birleştirilecek hücreleri seçer.
 
 ## Güvenlik
 
@@ -96,7 +101,6 @@ Arial, Times New Roman ve Courier New yoksa kütüphane aynı ölçülerdeki Lib
   uymayan değer o barkodun yerine kırmızı hata yazısı çıkarır, boş değer hiç basılmaz. Tasarım ekranındaki çizim temsilidir.
 - Alt rapor, çapraz tablo (matrix), grafik ve hesaplama ifadesi yoktur. Tasarımcı bunları içeren dosyayı
   bozmadan açar, ancak sunucu denetimi kabul etmez.
-- Hücre birleştirme gösterilir ama arayüzden yapılamaz.
 
 ## Lisans
 

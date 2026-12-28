@@ -18,6 +18,8 @@ const SHAPES = {
   top: <><path stroke={GRAY} strokeWidth="2" d="M2 3h20" /><path fill={BLUE} d="M5 6h5v14H5z" /><path fill="#8dbcf2" d="M14 6h5v8h-5z" /></>,
   bottom: <><path stroke={GRAY} strokeWidth="2" d="M2 21h20" /><path fill={BLUE} d="M5 4h5v14H5z" /><path fill="#8dbcf2" d="M14 10h5v8h-5z" /></>,
   width: <><path fill={BLUE} d="M4 3h16v5H4z" /><path fill="#8dbcf2" d="M4 16h16v5H4z" /><path stroke={ORANGE} strokeWidth="1.800" strokeLinecap="round" strokeLinejoin="round" d="M4 12h16M7 10l-3 2 3 2M17 10l3 2-3 2" /></>,
+  front: <><path fill="#cbd5e1" d="M9 9h12v12H9z" /><path fill={BLUE} d="M3 3h12v12H3z" /></>,
+  back: <><path fill={BLUE} d="M9 9h12v12H9z" /><path fill="#cbd5e1" stroke="#fff" d="M3 3h12v12H3z" /></>,
   text: <path stroke={BLUE} strokeWidth="2.600" strokeLinecap="round" strokeLinejoin="round" d="m5 20 7-16 7 16M8 14.500h8" />,
   line: <><path stroke={RED} strokeWidth="2.400" d="M5 19 19 5" /><circle cx="5" cy="19" r="2.500" fill={GRAY} /><circle cx="19" cy="5" r="2.500" fill={GRAY} /></>,
   shape: <rect x="3" y="5" width="18" height="14" rx="2" fill="#d5efd8" stroke={GREEN} strokeWidth="2" />,

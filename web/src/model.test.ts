@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BARCODES, addDataTable, addTotal, append, barcodeAttrs, cloneInto, emptyReport, find, groupDataBand, newBarcode, orderedBands, pagesOf, parseFrx, removeBand, setAttrs,
-  rename, serializeFrx, setPage, totalsOf, walk, type FrxNode, type ReportDataSource,
+  BARCODES, addDataTable, addTotal, append, barcodeAttrs, cellRange, changeTable, cloneInto, emptyReport, find, freeSpot, groupDataBand, mergeCells, newBarcode, orderedBands, pagesOf, parseFrx, removeBand, setAttrs,
+  rename, reorder, resizeLine, serializeFrx, setPage, tableGrid, totalsOf, walk, type FrxNode, type ReportDataSource,
 } from './model';
 import { cssColor, formatFont, parseFont } from './style';
 
@@ -87,5 +87,92 @@ describe('barkod', () => {
     const qr = byTag(setAttrs(bound, barcode.id, barcodeAttrs('QR Code', find(bound, barcode.id))), 'BarcodeObject').attrs;
     expect(qr).toMatchObject({ Barcode: 'QR Code', Text: '[Orders.Customer]', Width: '94.5', Height: '94.5' });
     expect(qr).not.toHaveProperty(['Barcode.CalcCheckSum']);
+  });
+});
+
+describe('hücre birleştirme', () => {
+  // a b c / d e f / g h i
+  const build = () => {
+    const rows = ['abc', 'def', 'ghi'].map((line, y) => `<TableRow Name="T_R${y + 1}">${[...line].map((text, x) => `<TableCell Name="T_${y + 1}_${x + 1}" Text="${text}"/>`).join('')}</TableRow>`);
+    return parseFrx(`<Report><ReportPage Name="P"><DataBand Name="D"><TableObject Name="T">${[1, 2, 3].map((x) => `<TableColumn Name="T_C${x}" Width="50"/>`).join('')}${rows.join('')}</TableObject></DataBand></ReportPage></Report>`);
+  };
+  const table = (root: FrxNode) => byTag(root, 'TableObject');
+  const cell = (root: FrxNode, text: string) => walk(root).find((item) => item.tag === 'TableCell' && item.attrs.Text === text)!.id;
+  /** Görünen hücreler: yazı@sütun,satır genişlik x yükseklik */
+  const view = (root: FrxNode) => {
+    const { cells, covered } = tableGrid(table(root));
+    return cells.flatMap((line, y) => line.map((item, x) => (covered.has(item.id) ? '' : `${item.attrs.Text}@${x},${y} ${item.attrs.ColSpan ?? 1}x${item.attrs.RowSpan ?? 1}`))).filter(Boolean);
+  };
+  const merge = (root: FrxNode, from: string, to: string) => mergeCells(root, table(root), cellRange(table(root), cell(root, from), cell(root, to))).root;
+  const change = (root: FrxNode, text: string, action: 'add' | 'remove', what: 'column' | 'row') => changeTable(root, table(root), cell(root, text), action, what);
+  /** Tablo tam kaplanmalı, adlar benzersiz olmalı. */
+  const check = (root: FrxNode, columns: number, rows: number) => {
+    const area = view(root).reduce((sum, item) => { const [w, h] = item.split(' ').at(-1)!.split('x').map(Number); return sum + w * h; }, 0);
+    expect(area).toBe(columns * rows);
+    const names = walk(table(root)).map((item) => item.attrs.Name);
+    expect(new Set(names).size).toBe(names.length);
+  };
+
+  it('ters yönde seçilen alanı birleştirir, yazıları sol üstte toplar', () => {
+    const root = merge(build(), 'e', 'a');
+    expect(view(root)).toEqual(['a b d e@0,0 2x2', 'c@2,0 1x1', 'f@2,1 1x1', 'g@0,2 1x1', 'h@1,2 1x1', 'i@2,2 1x1']);
+  });
+
+  it('seçim değdiği birleşik hücreyi bütünüyle içerir', () => {
+    const root = merge(build(), 'b', 'e');
+    expect(cellRange(table(root), cell(root, 'd'), cell(root, 'f'))).toHaveLength(5);
+    expect(view(merge(root, 'd', 'f'))[0]).toBe('a b e c d f@0,0 3x2');
+  });
+
+  it('satır ve sütun ekleyince birleşik hücre genişler', () => {
+    const root = merge(build(), 'a', 'e');
+    const column = change(root, 'g', 'add', 'column');
+    expect(view(column)[0]).toBe('a b d e@0,0 3x2');
+    check(column, 4, 3);
+    const row = change(root, 'c', 'add', 'row');
+    expect(view(row)[0]).toBe('a b d e@0,0 2x3');
+    check(row, 3, 4);
+  });
+
+  it('birleşik hücreden sonra eklenen satır ve sütun onu değiştirmez', () => {
+    const root = merge(build(), 'a', 'e');
+    for (const what of ['column', 'row'] as const) {
+      const next = change(root, 'a b d e', 'add', what);
+      expect(view(next)[0]).toBe('a b d e@0,0 2x2');
+      check(next, what === 'column' ? 4 : 3, what === 'row' ? 4 : 3);
+    }
+  });
+
+  it('satır ve sütun silinince birleşik hücre daralır, içeriği kaybolmaz', () => {
+    const root = merge(build(), 'a', 'e');
+    for (const [text, what, size] of [['g', 'column', '1x2'], ['h', 'column', '1x2'], ['c', 'row', '2x1'], ['f', 'row', '2x1']] as const) {
+      const next = change(root, text, 'remove', what);
+      expect(view(next)[0]).toBe(`a b d e@0,0 ${size}`);
+      check(next, what === 'column' ? 2 : 3, what === 'row' ? 2 : 3);
+    }
+  });
+});
+
+describe('yerleştirme', () => {
+  const root = parseFrx(`<Report><ReportPage Name="P"><DataBand Name="D"><TextObject Name="A" Left="0" Top="0" Width="100" Height="20"/>
+    <TextObject Name="B" Left="300" Top="0" Width="100" Height="20"/></DataBand></ReportPage></Report>`);
+  const band = byTag(root, 'DataBand');
+
+  it('yeni nesne boş yere konur', () => {
+    expect(freeSpot(band, 100, 20, 400)).toEqual({ left: 107.56, top: 0 });
+    expect(freeSpot(band, 250, 20, 400)).toEqual({ left: 0, top: 20 });
+    expect(freeSpot(band, 100, 20, 400, 300)).toEqual({ left: 300, top: 20 });
+  });
+
+  it('öne ve arkaya alır', () => {
+    const [a] = band.children;
+    expect(byTag(reorder(root, [a.id], 'front'), 'DataBand').children.map((item) => item.attrs.Name)).toEqual(['B', 'A']);
+    expect(reorder(reorder(root, [a.id], 'front'), [a.id], 'back')).toEqual(root);
+  });
+
+  it('sütun genişleyince tablo da genişler', () => {
+    const tree = parseFrx('<Report><ReportPage Name="P"><DataBand Name="D"><TableObject Name="T" Width="100"><TableColumn Name="C1" Width="50"/><TableColumn Name="C2" Width="50"/><TableRow Name="R" Height="20"/></TableObject></DataBand></ReportPage></Report>');
+    const table = byTag(tree, 'TableObject');
+    expect(byTag(resizeLine(tree, table, table.children[0].id, 80), 'TableObject').attrs).toMatchObject({ Width: '130', Height: '20' });
   });
 });

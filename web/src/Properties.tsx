@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Messages } from './messages';
 import {
-  BARCODES, FORMATS, MM, append, barcodeAttrs, find, fmt, groupSorted, isSquareBarcode, node, num, pageSize, parentOf, remove, rename, setAttrs, setPage, update, walk,
+  BARCODES, FORMATS, MM, append, barcodeAttrs, changeTable, find, fmt, groupSorted, isSquareBarcode, mergeCells, resizeLine, node, num, pageSize, parentOf, remove, rename, setAttrs, setPage, tableGrid, walk,
   type FrxNode, type ReportSchema,
 } from './model';
 import { formatFont, fromHex, parseFont, toHex } from './style';
@@ -14,21 +14,36 @@ interface Props {
   fonts: string[];
   t: Messages;
   onChange: (root: FrxNode) => void;
+  onSelect: (ids: string[]) => void;
 }
 
 const PAPERS: Record<string, [number, number]> = { A3: [297, 420], A4: [210, 297], A5: [148, 210], '80 mm': [80, 297] };
 
-export function Properties({ root, page, selection, schema, fonts, t, onChange }: Props) {
+export function Properties({ root, page, selection, schema, fonts, t, onChange, onSelect }: Props) {
+  if (selection.length > 1 && selection.every((id) => find(root, id)?.tag === 'TableCell')) {
+    const table = parentOf(root, parentOf(root, selection[0])!.id)!;
+    return (
+      <>
+        <h3>{t.table}</h3>
+        <p className="frx-muted">{selection.length} {t.cellsSelected}</p>
+        <button type="button" onClick={() => {
+          const merged = mergeCells(root, table, selection);
+          onChange(merged.root);
+          onSelect([merged.id]);
+        }}>{t.mergeCells}</button>
+      </>
+    );
+  }
   if (selection.length > 1) return <p className="frx-muted">{selection.length} {t.multi}</p>;
   const item = find(root, selection[0]) ?? page;
   const { attrs } = item;
   const set = (values: Record<string, string | undefined>) => onChange(setAttrs(root, item.id, values));
   const isText = item.tag === 'TextObject' || item.tag === 'TableCell';
 
-  const mm = (label: string, name: string, fallback: number, target = item) => (
+  const mm = (label: string, name: string, fallback: number) => (
     <Field label={label}>
-      <Commit type="number" value={String(Math.round((num(target, name, fallback) / MM) * 10) / 10)}
-        onCommit={(value) => onChange(setAttrs(root, target.id, { [name]: fmt(Math.max(0, Number(value)) * MM) }))} />
+      <Commit type="number" value={String(Math.round((num(item, name, fallback) / MM) * 10) / 10)}
+        onCommit={(value) => onChange(setAttrs(root, item.id, { [name]: fmt(Math.max(0, Number(value)) * MM) }))} />
     </Field>
   );
   const check = (label: string, name: string, fallback = false) => (
@@ -221,7 +236,7 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange }
         </label>
       )}
       {item.tag === 'TableObject' && <p className="frx-muted">{t.cellHint}</p>}
-      {item.tag === 'TableCell' ? <CellSize root={root} cell={item} t={t} mm={mm} onChange={onChange} /> : (
+      {item.tag === 'TableCell' ? <CellSize root={root} cell={item} t={t} onChange={onChange} /> : (
         <>
           <h4>{t.position}</h4>
           <div className="frx-pair">
@@ -251,45 +266,30 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange }
   );
 }
 
-function CellSize({ root, cell, t, mm, onChange }: {
-  root: FrxNode; cell: FrxNode; t: Messages; mm: (label: string, name: string, fallback: number, target: FrxNode) => ReactNode; onChange: (root: FrxNode) => void;
+function CellSize({ root, cell, t, onChange }: {
+  root: FrxNode; cell: FrxNode; t: Messages; onChange: (root: FrxNode) => void;
 }) {
   const row = parentOf(root, cell.id)!;
   const table = parentOf(root, row.id)!;
-  const index = row.children.indexOf(cell);
-  const columns = table.children.filter((child) => child.tag === 'TableColumn');
-  const rows = table.children.filter((child) => child.tag === 'TableRow');
-  const fresh = (source: FrxNode) => ({ ...node('TableCell', { ...source.attrs, Text: '' }), id: node('').id });
-  /** FastReport adları benzersiz ister; satır/sütun işleminden sonra hepsi baştan adlandırılır. */
-  const commit = (children: FrxNode[]) => {
-    const prefix = table.attrs.Name;
-    let column = 0; let line = 0;
-    onChange(update(root, table.id, (item) => ({
-      ...item,
-      children: children.map((child) => {
-        if (child.tag === 'TableColumn') return { ...child, attrs: { ...child.attrs, Name: `${prefix}_C${++column}` } };
-        if (child.tag !== 'TableRow') return child;
-        line += 1;
-        return { ...child, attrs: { ...child.attrs, Name: `${prefix}_R${line}` }, children: child.children.map((item2, at) => ({ ...item2, attrs: { ...item2.attrs, Name: `${prefix}_${line}_${at + 1}` } })) };
-      }),
-    })));
-  };
+  const { columns, rows, cells } = tableGrid(table);
+  const change = (action: 'add' | 'remove', what: 'column' | 'row') => onChange(changeTable(root, table, cell.id, action, what));
+  const size = (label: string, line: FrxNode, name: string, fallback: number) => (
+    <Field label={label}>
+      <Commit type="number" value={String(Math.round((num(line, name, fallback) / MM) * 10) / 10)} onCommit={(value) => onChange(resizeLine(root, table, line.id, Number(value) * MM))} />
+    </Field>
+  );
+  const merged = num(cell, 'ColSpan', 1) > 1 || num(cell, 'RowSpan', 1) > 1;
   return (
     <>
-      <div className="frx-pair">{mm(t.columnWidth, 'Width', 66.15, columns[index])}{mm(t.rowHeight, 'Height', 18.9, row)}</div>
+      <div className="frx-pair">{size(t.columnWidth, columns[cells[rows.indexOf(row)].indexOf(cell)], 'Width', 66.15)}{size(t.rowHeight, row, 'Height', 18.9)}</div>
       <div className="frx-pair">
-        <button type="button" onClick={() => commit(table.children.flatMap((child) => {
-          if (child === columns[index]) return [child, node('TableColumn', { ...child.attrs })];
-          return child.tag === 'TableRow' ? [{ ...child, children: child.children.flatMap((item, at) => (at === index ? [item, fresh(item)] : [item])) }] : [child];
-        }))}>{t.addColumn}</button>
-        <button type="button" onClick={() => commit(table.children.flatMap((child) => (
-          child === row ? [child, node('TableRow', { ...child.attrs }, child.children.map(fresh))] : [child])))}>{t.addRow}</button>
-        <button type="button" disabled={columns.length < 2} onClick={() => commit(table.children.flatMap((child) => {
-          if (child === columns[index]) return [];
-          return child.tag === 'TableRow' ? [{ ...child, children: child.children.filter((_, at) => at !== index) }] : [child];
-        }))}>{t.removeColumn}</button>
-        <button type="button" disabled={rows.length < 2} onClick={() => commit(table.children.filter((child) => child !== row))}>{t.removeRow}</button>
+        <button type="button" onClick={() => change('add', 'column')}>{t.addColumn}</button>
+        <button type="button" onClick={() => change('add', 'row')}>{t.addRow}</button>
+        <button type="button" disabled={columns.length < 2} onClick={() => change('remove', 'column')}>{t.removeColumn}</button>
+        <button type="button" disabled={rows.length < 2} onClick={() => change('remove', 'row')}>{t.removeRow}</button>
       </div>
+      {merged ? <button type="button" onClick={() => onChange(setAttrs(root, cell.id, { ColSpan: undefined, RowSpan: undefined }))}>{t.splitCell}</button>
+        : <p className="frx-muted">{t.shiftHint}</p>}
     </>
   );
 }
