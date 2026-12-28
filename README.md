@@ -97,3 +97,7 @@ Arial, Times New Roman ve Courier New yoksa kütüphane aynı ölçülerdeki Lib
 - Alt rapor, çapraz tablo (matrix), grafik ve hesaplama ifadesi yoktur. Tasarımcı bunları içeren dosyayı
   bozmadan açar, ancak sunucu denetimi kabul etmez.
 - Hücre birleştirme gösterilir ama arayüzden yapılamaz.
+
+## Lisans
+
+[MIT](LICENSE)

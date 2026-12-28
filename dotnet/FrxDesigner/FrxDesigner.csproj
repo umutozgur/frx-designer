@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Version>0.1.0</Version>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>FastReport Open Source .frx şablonları için denetim ve PDF üretimi.</Description>
   </PropertyGroup>
 
