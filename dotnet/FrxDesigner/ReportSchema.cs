@@ -3,9 +3,11 @@ using System.Text.RegularExpressions;
 
 namespace FrxDesigner;
 
-public enum ReportFieldType { String, Int32, Decimal, DateTime, Boolean }
+public enum ReportFieldType { String, Int32, Decimal, DateTime, Boolean, Image }
 
 /// <param name="Label">Tasarımcıda kullanıcıya gösterilen ad.</param>
+/// <param name="Type"><see cref="ReportFieldType.Image"/> alanı PNG/JPEG baytlarını (<c>byte[]</c>) taşır ve yalnızca resim
+/// nesnesine bağlanır; değeri yoksa resim boş kalır.</param>
 public sealed record ReportField(string Name, string Label, ReportFieldType Type = ReportFieldType.String);
 
 public sealed record ReportDataSource(string Name, string Label, IReadOnlyList<ReportField> Fields);
@@ -53,8 +55,13 @@ public sealed partial class ReportSchema
         return dataSet;
     }
 
-    /// <summary>"Kaynak.Alan" adındaki alanı bulur.</summary>
-    internal ReportField? Find(string path) => DataSources
+    /// <summary>İfadelerde kullanılabilen "Kaynak.Alan" adındaki alanı bulur; resim alanları metne basılamaz.</summary>
+    internal ReportField? Find(string path) => FindAny(path) is { Type: not ReportFieldType.Image } field ? field : null;
+
+    /// <summary>"Kaynak.Alan" adı bir resim alanıysa doğrudur.</summary>
+    internal bool IsImage(string path) => FindAny(path)?.Type == ReportFieldType.Image;
+
+    private ReportField? FindAny(string path) => DataSources
         .Where(source => path.StartsWith($"{source.Name}.", StringComparison.Ordinal))
         .SelectMany(source => source.Fields.Where(field => field.Name == path[(source.Name.Length + 1)..]))
         .FirstOrDefault();
@@ -65,6 +72,7 @@ public sealed partial class ReportSchema
         ReportFieldType.Decimal => typeof(decimal),
         ReportFieldType.DateTime => typeof(DateTime),
         ReportFieldType.Boolean => typeof(bool),
+        ReportFieldType.Image => typeof(byte[]),
         _ => typeof(string)
     };
 

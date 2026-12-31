@@ -13,6 +13,7 @@ interface Props {
   page: FrxNode;
   selection: string[];
   schema: ReportSchema;
+  images: { value: string; label: string }[];
   fonts: string[];
   t: Messages;
   onChange: (root: FrxNode) => void;
@@ -21,7 +22,7 @@ interface Props {
 
 const PAPERS: Record<string, [number, number]> = { A3: [297, 420], A4: [210, 297], A5: [148, 210], '80 mm': [80, 297] };
 
-export function Properties({ root, page, selection, schema, fonts, t, onChange, onSelect }: Props) {
+export function Properties({ root, page, selection, schema, images, fonts, t, onChange, onSelect }: Props) {
   const chosen = selection.map((id) => find(root, id)).filter((item) => item !== undefined);
   const conditions = (items: FrxNode[]) => <Conditions items={items} root={root} schema={schema} t={t} onChange={onChange} />;
   if (selection.length > 1 && chosen.every((item) => item.tag === 'TableCell')) {
@@ -261,12 +262,22 @@ export function Properties({ root, page, selection, schema, fonts, t, onChange, 
         );
       })()}
       {item.tag === 'PictureObject' && (
-        <label className="frx-button">{t.chooseImage}
-          <input type="file" accept="image/png,image/jpeg" hidden onChange={async (event) => {
-            const file = event.target.files?.[0];
-            if (file) set({ Image: await readBase64(file) });
-          }} />
-        </label>
+        <>
+          {images.length > 0 && (
+            <Field label={t.imageField}>
+              <select value={attrs.DataColumn ?? ''} onChange={(event) => set({ DataColumn: event.target.value || undefined, ...(event.target.value && { Image: undefined }) })}>
+                <option value="">—</option>
+                {images.map((field) => <option key={field.value} value={field.value}>{field.label}</option>)}
+              </select>
+            </Field>
+          )}
+          <label className="frx-button">{t.chooseImage}
+            <input type="file" accept="image/png,image/jpeg" hidden onChange={async (event) => {
+              const file = event.target.files?.[0];
+              if (file) set({ Image: await readBase64(file), DataColumn: undefined });
+            }} />
+          </label>
+        </>
       )}
       {item.tag === 'TableObject' && <p className="frx-muted">{t.cellHint}</p>}
       {item.tag === 'TableCell' ? <CellSize root={root} cell={item} t={t} onChange={onChange} /> : (
