@@ -13,7 +13,10 @@ public class TemplateTests
             new("Customer", "Müşteri"), new("Total", "Tutar", ReportFieldType.Decimal),
             new("Date", "Tarih", ReportFieldType.DateTime)
         ]),
-        new ReportDataSource("Company", "Firma", [new("Name", "Ad")]));
+        new ReportDataSource("Company", "Firma", [new("Name", "Ad"), new("Logo", "Logo", ReportFieldType.Image)]));
+
+    private const string Pixel =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
     private const string Script =
         "<ScriptText>namespace FastReport { public class ReportScript { public ReportScript() { throw new System.Exception(\"RAN\"); } } }</ScriptText>";
@@ -109,11 +112,10 @@ public class TemplateTests
     [Fact]
     public void Group_total_and_picture_template_renders()
     {
-        const string pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
         var template = $"""
             <Report ScriptLanguage="CSharp"><Dictionary><Total Name="Sum1" Expression="[Orders.Total]" Evaluator="Data1" PrintOn="Footer1"/></Dictionary>
             <ReportPage Name="Page1">
-              <ReportTitleBand Name="Title1" Width="718.2" Height="40"><PictureObject Name="P1" Width="40" Height="40" Image="{pixel}"/><TextObject Name="T0" Left="50" Width="300" Height="20" Text="[Company.Name]"/></ReportTitleBand>
+              <ReportTitleBand Name="Title1" Width="718.2" Height="40"><PictureObject Name="P1" Width="40" Height="40" Image="{Pixel}"/><TextObject Name="T0" Left="50" Width="300" Height="20" Text="[Company.Name]"/></ReportTitleBand>
               <GroupHeaderBand Name="Group1" Width="718.2" Height="20" Condition="[Orders.Customer]"><TextObject Name="T1" Width="300" Height="20" Text="[Orders.Customer]"/>
                 <DataBand Name="Data1" Width="718.2" Height="20" DataSource="Orders"><TextObject Name="T2" Width="300" Height="20" Text="[Orders.Total]" Format="Number" Format.UseLocale="false" Format.DecimalDigits="2"/></DataBand>
                 <GroupFooterBand Name="Footer1" Width="718.2" Height="20"><TextObject Name="T3" Width="300" Height="20" Text="[Sum1]"/></GroupFooterBand>
@@ -128,6 +130,35 @@ public class TemplateTests
         Assert.Equal("%PDF", Encoding.ASCII.GetString(pdf, 0, 4));
         if (Environment.GetEnvironmentVariable("FRX_PDF_OUT") is { Length: > 0 } path) File.WriteAllBytes(path, pdf);
     }
+
+    private static string Picture(string attributes) => Template().Replace("<TextObject Name=\"T1\"",
+        $"<PictureObject Name=\"P1\" Width=\"40\" Height=\"20\" {attributes}/><TextObject Name=\"T1\"");
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void Image_field_prints_its_bytes_and_stays_empty_without_a_value(bool hasLogo, int images)
+    {
+        var template = TemplateSanitizer.Sanitize(Picture("DataColumn=\"Company.Logo\""), Schema);
+        Assert.Equal(template, TemplateSanitizer.Sanitize(template, Schema));
+        var data = Schema.CreateDataSet();
+        data.Tables["Company"]!.Rows.Add("Örnek", hasLogo ? Convert.FromBase64String(Pixel) : null);
+
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(ReportRenderer.RenderPdf(template, Schema, data));
+
+        Assert.Equal(images, pdf.GetPage(1).GetImages().Count());
+    }
+
+    [Theory]
+    [InlineData("DataColumn=\"Company.Name\"")]
+    [InlineData("DataColumn=\"Company.Missing\"")]
+    [InlineData("DataColumn=\"http://169.254.169.254/\"")]
+    public void Picture_can_only_be_bound_to_an_image_field(string attributes) =>
+        Assert.Throws<ReportTemplateException>(() => TemplateSanitizer.Sanitize(Picture(attributes), Schema));
+
+    [Fact]
+    public void Image_field_cannot_be_used_as_text() =>
+        Assert.Throws<ReportTemplateException>(() => TemplateSanitizer.Sanitize(Template(textAttributes: "Text=\"[Company.Logo]\""), Schema));
 
     [Theory]
     [InlineData("QR Code")]

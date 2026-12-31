@@ -4,8 +4,8 @@ import { Canvas, DRAG_TYPE, bandKind, type Move } from './Canvas';
 import { Icon, type IconName } from './icons';
 import { tr, type Messages } from './messages';
 import {
-  MM, addDataTable, addTotal, append, cloneInto, createBand, defaultFormat, emptyReport, find, fmt, freeSpot, groupSorted, isBand, isObject, isSquareBarcode, newBarcode, newChart, node, num,
-  orderedBands, pageSize, pagesOf, parentOf, parseFrx, remove, removeBand, removeTotal, reorder, resizeLine, serializeFrx, setAttrs, totalsOf,
+  MM, addDataTable, addTotal, append, cloneInto, createBand, defaultFormat, emptyReport, find, fmt, freeSpot, groupSorted, imageFields, isBand, isObject, isSquareBarcode, newBarcode, newChart, node, num,
+  orderedBands, pageSize, pagesOf, parentOf, parseFrx, remove, removeBand, removeTotal, reorder, resizeLine, serializeFrx, setAttrs, textSchema, totalsOf,
   uniqueName, update, type FrxNode, type ReportSchema,
 } from './model';
 import { Commit, Field, Properties } from './Properties';
@@ -31,7 +31,7 @@ const TOOLS = ['text', 'line', 'shape', 'picture', 'table', 'chart', 'barcode', 
 const SINGLE_BANDS = ['ReportTitleBand', 'PageHeaderBand', 'ColumnHeaderBand', 'ColumnFooterBand', 'ReportSummaryBand', 'PageFooterBand', 'OverlayBand'];
 const RIBBON_BANDS = ['ReportTitleBand', 'PageHeaderBand', 'DataHeaderBand', 'DataBand', 'ReportSummaryBand', 'PageFooterBand', 'DataFooterBand'] as const;
 const SYSTEM = [['Date', 'today'], ['Page#', 'pageNo'], ['TotalPages#', 'pageCount'], ['Row#', 'rowNo']] as const;
-const FIELD_ICONS: Partial<Record<string, IconName>> = { Int32: 'number', Decimal: 'number', DateTime: 'date' };
+const FIELD_ICONS: Partial<Record<string, IconName>> = { Int32: 'number', Decimal: 'number', DateTime: 'date', Image: 'picture' };
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const DEFAULT_FONTS = ['Arial', 'Times New Roman', 'Courier New', 'Verdana', 'Tahoma'];
 
@@ -45,8 +45,11 @@ const load = (template?: string): { root: FrxNode; failed: boolean } => {
 };
 const start = (root: FrxNode): History => ({ past: [], root, future: [], saved: root });
 
-export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyChange, fonts = DEFAULT_FONTS, messages, fileName = 'rapor' }: ReportDesignerProps) {
+export function ReportDesigner({ template, schema: fullSchema, onSave, onPreview, onDirtyChange, fonts = DEFAULT_FONTS, messages, fileName = 'rapor' }: ReportDesignerProps) {
   const t = useMemo<Messages>(() => ({ ...tr, ...messages }), [messages]);
+  const schema = useMemo(() => textSchema(fullSchema), [fullSchema]);
+  const images = useMemo(() => imageFields(fullSchema), [fullSchema]);
+  const isImage = (payload: string) => images.some((field) => payload === `token:${field.value}`);
   const [history, setHistory] = useState<History>(() => start(load(template).root));
   const [pageIndex, setPageIndex] = useState(0);
   const [selection, setSelection] = useState<string[]>([]);
@@ -137,6 +140,7 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
   const createItem = (payload: string): FrxNode => {
     const [kind, value] = [payload.slice(0, payload.indexOf(':')), payload.slice(payload.indexOf(':') + 1)];
     const text = { Width: '151.2', Height: '18.9', Font: 'Arial, 10pt', VertAlign: 'Center' };
+    if (isImage(payload)) return node('PictureObject', { Name: uniqueName(root, 'Picture'), Width: '113.4', Height: '56.7', DataColumn: value });
     if (kind === 'token') {
       const field = schema.dataSources.flatMap((source) => source.fields.map((item) => ({ ...item, path: `${source.name}.${item.name}` }))).find((item) => item.path === value);
       return node('TextObject', { Name: uniqueName(root, 'Text'), ...text, Text: `[${value}]`, ...(field && defaultFormat(field.type)) });
@@ -173,7 +177,7 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
     }
     if (!band) { setNotice({ text: t.needBand, error: true }); return; }
     const selected = active.length === 1 ? find(root, active[0]) : undefined;
-    if (selected?.tag === 'TableCell' && payload.startsWith('token:')) { fillCell(payload, selected.id); return; }
+    if (selected?.tag === 'TableCell' && payload.startsWith('token:') && !isImage(payload)) { fillCell(payload, selected.id); return; }
     if (payload === 'tool:calc') { setCalculation({ cellId: selected?.tag === 'TableCell' ? selected.id : undefined, bandId: band.id }); return; }
     const item = createItem(payload);
     const spot = freeSpot(band, num(item, 'Width'), num(item, 'Height'), pageSize(page).contentWidth);
@@ -195,6 +199,7 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
 
   /** Alan boş hücreye biçimiyle girer, dolu hücrede yazının sonuna eklenir. */
   const fillCell = (payload: string, cellId: string) => {
+    if (isImage(payload)) { setNotice({ text: t.imageInCell, error: true }); return; }
     const { attrs } = createItem(payload);
     const text = find(root, cellId)!.attrs.Text;
     const format = Object.fromEntries(Object.entries(attrs).filter(([name]) => name.startsWith('Format')));
@@ -451,13 +456,15 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
         </select>
         <h3>{t.data}</h3>
         <p className="frx-muted">{t.dataHint}</p>
-        {schema.dataSources.map((source) => (
+        {fullSchema.dataSources.map((source) => (
           <details key={source.name} open>
             <summary><Icon name="source" />{source.label}</summary>
             {source.fields.map((field) => (
               <DragItem key={field.name} payload={`token:${source.name}.${field.name}`} icon={FIELD_ICONS[field.type] ?? 'string'} onAdd={addToBand}>{field.label}</DragItem>
             ))}
-            <button type="button" className="frx-add" onClick={() => commit(addDataTable(root, page, source))}><Icon name="table" />{t.addTable}</button>
+            {schema.dataSources.filter((item) => item.name === source.name).map((item) => (
+              <button key={item.name} type="button" className="frx-add" onClick={() => commit(addDataTable(root, page, item))}><Icon name="table" />{t.addTable}</button>
+            ))}
           </details>
         ))}
         <details>
@@ -473,7 +480,7 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
             {pages.map((item, index) => <button key={item.id} type="button" aria-pressed={item === page} onClick={() => { setPageIndex(index); setSelection([]); }}>{item.attrs.Name}</button>)}
           </nav>
         )}
-        <Canvas schema={schema}
+        <Canvas schema={schema} images={images}
           page={page} selection={active} zoom={zoom} t={t}
           onSelect={(ids) => setSelection(ids)}
           onMove={move}
@@ -491,7 +498,7 @@ export function ReportDesigner({ template, schema, onSave, onPreview, onDirtyCha
       </main>
 
       <aside className="frx-side frx-properties">
-        <Properties key={active.join()} root={root} page={page} selection={active} schema={schema} fonts={fonts} t={t} onChange={commit} onSelect={setSelection} />
+        <Properties key={active.join()} root={root} page={page} selection={active} schema={schema} images={images} fonts={fonts} t={t} onChange={commit} onSelect={setSelection} />
       </aside>
 
       {calculation && <ExpressionDialog value="" root={root} schema={schema} t={t} onApply={addCalculation} onClose={() => setCalculation(undefined)} />}

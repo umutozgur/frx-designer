@@ -10,10 +10,19 @@ export interface FrxNode {
   text?: string;
 }
 
-export type ReportFieldType = 'String' | 'Int32' | 'Decimal' | 'DateTime' | 'Boolean';
+export type ReportFieldType = 'String' | 'Int32' | 'Decimal' | 'DateTime' | 'Boolean' | 'Image';
 export interface ReportField { name: string; label: string; type: ReportFieldType }
 export interface ReportDataSource { name: string; label: string; fields: ReportField[] }
 export interface ReportSchema { name: string; dataSources: ReportDataSource[] }
+
+/** Metin, hesaplama ve tabloda kullanılabilen alanlar; resim alanı yalnızca resim nesnesine bağlanır. */
+export const textSchema = (schema: ReportSchema): ReportSchema => ({
+  ...schema,
+  dataSources: schema.dataSources.map((source) => ({ ...source, fields: source.fields.filter((field) => field.type !== 'Image') })).filter((source) => source.fields.length),
+});
+
+export const imageFields = (schema: ReportSchema): { value: string; label: string }[] => schema.dataSources.flatMap((source) =>
+  source.fields.filter((field) => field.type === 'Image').map((field) => ({ value: `${source.name}.${field.name}`, label: field.label })));
 
 /** FastReport'ta 1 mm = 3,78 birim (96 dpi piksel). */
 export const MM = 3.78;

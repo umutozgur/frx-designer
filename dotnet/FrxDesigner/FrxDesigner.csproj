@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>FastReport Open Source .frx şablonları için denetim ve PDF üretimi.</Description>
     <NoWarn>$(NoWarn);CA1416</NoWarn>

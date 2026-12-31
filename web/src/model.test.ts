@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BARCODES, addDataTable, addTotal, append, barcodeAttrs, cellRange, changeTable, cloneInto, emptyReport, endOfToken, find, freeSpot, groupDataBand, mergeCells, newBarcode, orderedBands, pagesOf, parseFrx, removeBand, setAttrs,
+  BARCODES, imageFields, textSchema, addDataTable, addTotal, append, barcodeAttrs, cellRange, changeTable, cloneInto, emptyReport, endOfToken, find, freeSpot, groupDataBand, mergeCells, newBarcode, orderedBands, pagesOf, parseFrx, removeBand, setAttrs,
   highlightsOf, newChart, rename, removeTotal, reorder, resizeLine, serializeFrx, setHighlights, setPage, tableGrid, totalsOf, walk, type FrxNode, type ReportDataSource,
 } from './model';
 import { unwrap, wrap } from './Expression';
@@ -16,6 +16,13 @@ const withData = () => {
   return addDataTable(root, pagesOf(root)[0], source);
 };
 const byTag = (root: FrxNode, tag: string) => walk(root).find((item) => item.tag === tag)!;
+
+it('resim alanları metin alanlarından ayrılır', () => {
+  const logo = { name: 'Logo', label: 'Firma Logosu', type: 'Image' as const };
+  const schema = { name: 'App', dataSources: [{ ...source, fields: [...source.fields, logo] }, { name: 'Images', label: 'Resimler', fields: [logo] }] };
+  expect(textSchema(schema).dataSources).toEqual([source]);
+  expect(imageFields(schema).map((field) => field.value)).toEqual(['Orders.Logo', 'Images.Logo']);
+});
 
 describe('okuma ve yazma', () => {
   it('tanınmayan öğe, öznitelik, script ve satır sonlarını korur', () => {

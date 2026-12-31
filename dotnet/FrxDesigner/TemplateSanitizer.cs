@@ -58,7 +58,7 @@ public static partial class TemplateSanitizer
         "AllowExpressions", "Padding", "HideZeros", "ProcessAt", "Duplicates",
         "Style", "EvenStyle", "EvenStylePriority", "ApplyBorder", "ApplyFill", "ApplyTextFill", "ApplyFont",
         "Fill", "TextFill", "Format", "Diagonal", "Shape", "Curve", "DashPattern",
-        "Image", "ImageFormat", "ImageAlign", "SizeMode", "Transparency", "TransparentColor", "Grayscale", "Tile",
+        "Image", "DataColumn", "ImageFormat", "ImageAlign", "SizeMode", "Transparency", "TransparentColor", "Grayscale", "Tile",
         "AutoSize", "ColSpan", "RowSpan", "FixedColumns", "FixedRows", "RepeatHeaders", "Layout",
         "Barcode", "ShowText", "HideIfNoData", "NoDataText",
         "Watermark", "Watermark.Enabled", "Watermark.Text", "Watermark.Font", "Watermark.TextRotation",
@@ -91,7 +91,7 @@ public static partial class TemplateSanitizer
     [GeneratedRegex(@"^(ReportInfo\.(Name|Author|Version|Description|Created|Modified|CreatorVersion)|(Border|Fill|TextFill|Format|Barcode|StartCap|EndCap)(\.[A-Za-z]+){1,2})\z")]
     private static partial Regex AttributeGroup();
 
-    [GeneratedRegex(@"^System\.(String|Int32|Decimal|DateTime|Boolean)\z")]
+    [GeneratedRegex(@"^System\.(String|Int32|Decimal|DateTime|Boolean|Byte\[\])\z")]
     private static partial Regex SafeDataType();
 
     /// <summary>Şablonu denetler ve saklanabilir biçimde yeniden yazar; ifadeler yazıldığı gibi kalır.</summary>
@@ -215,6 +215,9 @@ public static partial class TemplateSanitizer
                 return names.Compile ? code : value;
             }
 
+            // "System.Byte[]" içindeki parantez ifade değildir.
+            if (name == "DataType" && SafeDataType().IsMatch(value)) return value;
+
             // Grafik başlığı ifade olarak hesaplanmaz, yazıldığı gibi basılır.
             if (name == "Title") return value;
 
@@ -225,7 +228,9 @@ public static partial class TemplateSanitizer
                 "Name" when element != "Style" => ReportSchema.Identifier().IsMatch(value),
                 "ScriptLanguage" => value == "CSharp",
                 "ReferenceName" => names.Schema.DataSources.Any(source => value == $"{names.Schema.Name}.{source.Name}"),
-                "DataType" => SafeDataType().IsMatch(value),
+                "DataType" => false,
+                // FastReport metin sütununu dosya yolu veya adres sayar; bu yüzden yalnızca resim alanı bağlanabilir.
+                "DataColumn" => element == "PictureObject" && names.Schema.IsImage(value),
                 "DataSource" when element == "ChartObject" => names.Schema.DataSources.Any(source => source.Name == value),
                 "ChartType" => value is "Column" or "Bar" or "Line" or "Pie",
                 "Aggregate" => value is "Sum" or "Count" or "Avg",

@@ -60,6 +60,8 @@ data.Tables["Orders"]!.Rows.Add("Ayşe Yılmaz", 75.50m);
 byte[] pdf = ReportRenderer.RenderPdf(template, schema, data);
 ```
 
+Firma logosu gibi veriyle gelen resimler için `ReportFieldType.Image` kullanılır; değeri PNG veya JPEG baytlarıdır (`byte[]`).
+
 Şema JSON'a yazılırken `JsonStringEnumConverter` gerekir (alan tipleri metin olarak gider).
 Saklama, yetki ve tenant kontrolü uygulamanın işidir; örnek sunucuda kimlik doğrulaması yoktur.
 
